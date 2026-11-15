@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.26.3] - 2026-11-15
+
+### Bug Fixes
+
+- Install only the Taris Reskin textures the guide asks for, in both KOTOR 1 builds
+
 ## [0.26.2] - 2026-11-11
 
 ### Bug Fixes
