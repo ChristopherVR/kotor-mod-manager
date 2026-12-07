@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.26.6] - 2026-12-07
+
+### Miscellaneous
+
+- Bump taiki-e/install-action from 2.90.11 to 2.90.13 (#129)
+- Bump the pip-minor-and-patch group with 7 updates (#132)
 ## [0.26.5] - 2026-12-01
 
 ### Miscellaneous
