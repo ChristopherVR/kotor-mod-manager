@@ -5,7 +5,7 @@ description = "KOTOR Mod Installer"
 authors = ["Christopher van Rooyen"]
 license = "GPL-3.0-only"
 edition = "2021"
-rust-version = "1.77"
+rust-version = "1.94"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
