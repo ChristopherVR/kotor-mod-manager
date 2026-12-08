@@ -1828,7 +1828,7 @@ dependencies = [
 
 [[package]]
 name = "kotor-mod-installer"
-version = "0.26.6"
+version = "0.26.8"
 dependencies = [
  "libc",
  "rust-ini",
@@ -1840,7 +1840,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-single-instance",
  "webview2-com",
- "windows",
+ "windows-core",
 ]
 
 [[package]]
