@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.26.11] - 2026-12-08
+
+### Documentation
+
+- Remove obsolete install recommendation
 ## [0.26.10] - 2026-12-08
 
 ### Build & CI
