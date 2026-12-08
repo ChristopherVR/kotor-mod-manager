@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.26.9] - 2026-12-08
+
+### Bug Fixes
+
+- **tauri:** Match the Windows bindings used by WebView2 (#131)
 ## [0.26.8] - 2026-12-08
 
 ### Bug Fixes
