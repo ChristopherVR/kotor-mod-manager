@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.26.8] - 2026-12-08
+
+### Bug Fixes
+
+- Use Rust 1.94 for Tauri packaging
+## [0.26.7] - 2026-12-07
+
+### Miscellaneous
+
+- Bump the cargo-minor-and-patch group
+- Bump the npm-minor-and-patch group in /frontend with 9 updates
+- Bump cryptography from 50.0.2 to 51.0.1
 ## [0.26.6] - 2026-12-07
 
 ### Miscellaneous
