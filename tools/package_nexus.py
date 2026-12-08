@@ -8,6 +8,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 
 NO_SELF_UPDATE_MARKER = "nexus-build.flag"
+NEXUS_DESCRIPTION_MAX = 255
 
 
 def package_nexus(
@@ -80,14 +81,26 @@ License: GPL-3.0-only, see LICENSE.
     plain_notes = re.sub(r"(?m)^#{1,6}\s+", "", notes.read_text(encoding="utf-8"))
     plain_notes = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r"\1 (\2)", plain_notes)
     plain_notes = plain_notes.replace("**", "").replace("`", "").strip()
-    permission_note = f"If needed, run chmod +x {executable_name} first. " if is_linux else ""
-    description = (
-        f"KOTOR Mod Installer {version} - {label} standalone app\n\n"
-        f"Manual download, extract into its own folder, and run {executable_name}. "
-        f"{permission_note}"
-        "Do not install through Vortex or extract into the game folder.\n\n"
-        f"{plain_notes}\n\nSource, downloads and scan report: {release_url}\n"
+    introduction = (
+        f"KOTOR Mod Installer {version} ({label}). "
+        f"Manual download; extract separately and run {executable_name}."
     )
+    footer = f"Release notes and scan: {release_url}"
+    remaining = NEXUS_DESCRIPTION_MAX - len(introduction) - len(footer) - 4
+    if remaining < 0:
+        # Keep the URL intact for users whose project or version names are long.
+        introduction = "Standalone app. Download manually; see the bundled guide."
+        remaining = NEXUS_DESCRIPTION_MAX - len(introduction) - len(footer) - 4
+    if remaining < 0:
+        raise ValueError("The release link does not fit the Nexus description")
+    if len(plain_notes) > remaining:
+        if remaining < 4:
+            plain_notes = ""
+        else:
+            final = plain_notes[:remaining - 3]
+            complete = final.rsplit(maxsplit=1)
+            plain_notes = ((complete[0] if len(complete) > 1 else final).rstrip() + "...")
+    description = "\n\n".join(filter(None, (introduction, plain_notes, footer)))
 
     output.mkdir(parents=True, exist_ok=True)
     archive = output / f"kotor-mod-installer-{version}{suffix}-nexus.zip"

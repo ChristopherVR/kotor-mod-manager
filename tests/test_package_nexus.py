@@ -78,7 +78,7 @@ def test_package_contains_exact_app_instructions_license_report_and_checksums(in
     assert executable_name in description
     assert ("Linux x86_64" if is_linux else "Windows") in description
     assert "Fixed downloads" in description
-    assert "Guide (https://example.com)" in description
+    assert len(description) <= 255
     assert "###" not in description
     assert "releases/tag/v1.2.3" in description
 
@@ -128,3 +128,14 @@ def test_unsupported_platform(inputs):
     inputs["platform"] = "../macos"
     with pytest.raises(ValueError, match="Unsupported platform"):
         package_nexus(**inputs)
+
+
+def test_long_release_notes_fit_nexus_and_keep_the_exact_link(inputs):
+    inputs["notes"].write_text("# Changelog\n" + ("Long rollout notes. " * 80), encoding="utf-8")
+    package_nexus(**inputs)
+    suffix = "-linux" if inputs["platform"] == "linux" else ""
+    text = (inputs["output"] / f"description{suffix}.txt").read_text(encoding="utf-8")
+    assert len(text) <= 255
+    assert "Manual download" in text
+    assert "Long rollout notes." in text
+    assert text.endswith("https://github.com/ChristopherVR/kotor-mod-manager/releases/tag/v1.2.3")
