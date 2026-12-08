@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.26.10] - 2026-12-08
+
+### Build & CI
+
+- Fit Nexus release descriptions within the API limit
 ## [0.26.9] - 2026-12-08
 
 ### Bug Fixes
