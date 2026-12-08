@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.26.8] - 2026-12-08
+
+### Bug Fixes
+
+- Use Rust 1.94 for Tauri packaging
 ## [0.26.7] - 2026-12-07
 
 ### Miscellaneous
