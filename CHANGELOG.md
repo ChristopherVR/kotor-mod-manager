@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.27.0] - 2026-12-12
+
+### Features
+
+- Bring the Old Republic look to the app with clearer navigation and matching light and dark themes
 ## [0.26.12] - 2026-12-12
 
 ### Documentation
