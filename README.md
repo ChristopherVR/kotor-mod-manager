@@ -1,191 +1,126 @@
-# KOTOR Mod Installer
-
-**Mod _Star Wars: Knights of the Old Republic_ 1 & 2 without the busywork.**
-Download, install, and manage the recommended community mod builds from a single
-app. Pick a build, click once, and it downloads every mod, unpacks it, works out
-how each one installs, and installs them in the right order for you.
-
-> One self-contained file for Windows (`.exe`) or Linux.
-> No Python, Node, or separate installer needed. It even checks for and installs its own updates.
-
 <p align="center">
-  <a href="docs/images/01-builds.png">
-    <img src="docs/images/01-builds.png" alt="The Mod Builds screen with a full recommended build loaded and ready to install" width="100%">
+  <a href="https://christophervr.github.io/kotor-mod-manager/">
+    <img src="docs/images/readme.webp" alt="KOTOR Mod Manager" width="100%">
   </a>
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><b>⬇ Download the latest version</b></a>
-  &nbsp;·&nbsp;
-  <a href="https://christophervr.github.io/kotor-mod-manager/"><b>Visit the project site</b></a>
+  <strong>Install community mod builds for Star Wars: Knights of the Old Republic I &amp; II.</strong><br>
+  Choose a build and the app downloads, unpacks, and installs your picks in the recommended order.
 </p>
 
----
+<p align="center">
+  <a href="https://github.com/ChristopherVR/kotor-mod-manager/releases/latest/download/KOTOR-Mod-Installer.exe"><strong>Download for Windows</strong></a>
+  &nbsp; ✦ &nbsp;
+  <a href="https://github.com/ChristopherVR/kotor-mod-manager/releases/latest/download/KOTOR-Mod-Installer-linux-x86_64"><strong>Download for Linux</strong></a>
+</p>
 
-## See it in action
-
-A quick tour of the app: choose a build, browse your installed mods, check for
-conflicts, and tweak your settings.
-
-![A tour of the app moving through the Mod Builds, Library, Conflicts, and Settings screens](docs/images/tour.gif)
-
----
+<p align="center">
+  <a href="https://christophervr.github.io/kotor-mod-manager/#screens">Tour the app</a> ·
+  <a href="#get-started-in-4-steps">Get started</a> ·
+  <a href="#frequently-asked">Get help</a> ·
+  <a href="https://github.com/ChristopherVR/kotor-mod-manager/releases">Release notes</a>
+</p>
 
 ## Get started in 4 steps
 
-You do not need to be technical. If you can install a normal program, you can use
-this.
+You’ll need a 64-bit PC, a copy of either game, and a [DeadlyStream](https://deadlystream.com/) account.
+The app downloads mods from their original sources using your accounts.
 
-### 1. Download and open it
+1. **Open the download.** On Windows, run `KOTOR-Mod-Installer.exe`. On Linux,
+   right-click `KOTOR-Mod-Installer-linux-x86_64`, open **Properties**, allow it
+   to run as a program, then open it. That single file contains the app.
+2. **Connect your game.** Follow the setup guide or open **Settings > Game Installs**
+   to [add your game folder](docs/images/05-game-installs.png). Under **Account**,
+   sign in to DeadlyStream. If the build uses [Nexus Mods](#mods-hosted-on-nexus-mods),
+   add your personal API key there too.
+3. **Choose your mods.** In **Builds**, pick a list for your game. Leave everything
+   checked for the full build, or uncheck the extras you don’t want. The **Install**
+   button shows how many mods you’ve selected.
+4. **Start the install.** Click **Install** and watch the progress in **Activity log**.
+   The app runs TSLPatcher for you. Some sites will ask you to click a download
+   button or finish a manual step.
 
-Choose your download from the [latest release](../../releases/latest):
+> [!TIP]
+> Back up your game folder before a big install. You can switch loose files on
+> and off, but some patches change shared game files permanently.
 
-- **Windows:** download `KOTOR-Mod-Installer.exe` and run it.
-- **Linux (64-bit):** download `KOTOR-Mod-Installer-linux-x86_64`. Right-click
-  the file, open **Properties**, allow it to run as a program, then open it.
+## See it in action
 
-That is the whole app, one file. Release downloads are scanned with ClamAV before
-publication. Each new release includes a `virus-scan.txt` report with the scanner
-version, scan results, and SHA-256 checksums for both downloads.
+<a href="https://christophervr.github.io/kotor-mod-manager/#screens">
+  <img src="docs/images/tour.gif" alt="A tour of builds, installed mods, conflicts, and settings" width="100%">
+</a>
 
-### 2. Point it at your games and sign in
+| What you want to do | Where to go |
+| --- | --- |
+| Install a community build or add a guide of your own | [Builds](docs/images/01-builds.png) |
+| Search, turn mods on or off, or import an archive or folder | [Installed mods](docs/images/library-search.gif) |
+| See which mods change the same files or are incompatible | [Conflicts](docs/images/03-conflicts.png) |
+| Follow an install or export a log for a bug report | [Activity log](docs/images/06-activity.png) |
+| Change the language, choose a download folder, or check for updates | [Settings](docs/images/04-settings.png) |
 
-Open **Settings → Game Installs** and tell it where KOTOR 1 and/or KOTOR 2 are
-installed, then sign in to your DeadlyStream account under **Account** (mods are
-downloaded from your own account). If your build includes mods from Nexus Mods,
-also paste your Nexus API key under **Settings → Nexus** (see
-[Mods hosted on Nexus Mods](#mods-hosted-on-nexus-mods)).
-
-<a href="docs/images/05-game-installs.png"><img src="docs/images/05-game-installs.png" alt="Settings screen showing where to add your KOTOR 1 and KOTOR 2 game folders" width="100%"></a>
-
-### 3. Pick a build and install
-
-Go to **Mod Builds**, choose a curated build (for example *KOTOR 1 Full Build*),
-click **Load Mod List**, then **Download & Install**. Mods download and install in
-the recommended order with live progress. TSLPatcher mods are applied
-automatically, with no clicking through each one.
-
-<a href="docs/images/01-builds.png"><img src="docs/images/01-builds.png" alt="The Mod Builds screen with 173 mods loaded and selected, ready to download and install" width="100%"></a>
+## Downloads and accounts
 
 ### Mods hosted on Nexus Mods
 
-Some mods in the builds live on Nexus Mods rather than DeadlyStream. The app
-downloads those too, using your personal API key (get one at
-[nexusmods.com/users/myaccount?tab=api](https://www.nexusmods.com/users/myaccount?tab=api),
-under "Personal API Key", and paste it into **Settings → Nexus**).
+Open [your Nexus account](https://www.nexusmods.com/users/myaccount?tab=api),
+find **Personal API Key**, then paste it under **Settings > Account** in the app.
 
-- **Premium account:** fully automatic.
-- **Free account:** one click per mod. When you press Install, the app opens
-  each Nexus mod's page in turn. Click **Mod manager download** on each one,
-  and the downloads then run by themselves.
+- **Free accounts** need one click per mod. Choose **Mod manager download** on
+  each Nexus page that opens.
+- **Premium accounts** can download automatically.
 
-Nexus also caps how much an account can download per hour and per day. If a
-large build runs into that, wait a while and press Install again to finish the
-rest (see the FAQ below).
+### GameFront and other sites
 
-MEGA, Google Drive, GitHub, Dropbox, the official NTCore 4GB Patch page and direct
-links download automatically. Patch links listed beside a mod's name in the guide
-are downloaded with the main mod. In the desktop app, GameFront opens in a
-dedicated browser window. Use **Sign in** under **Settings > Account > GameFront**
-and tick **Stay logged in**; the sign-in is kept across app restarts and **Sign out**
-removes it. Click Download when the mod page appears, and the manager saves the
-completed archive to the correct mod folder automatically. If the GameFront window
-gets stuck, close it and the installer opens the page in your regular browser
-instead, telling you where to save the archive. Other unsupported sites are
-marked with a manual badge.
+Sign in under **Settings > Account > GameFront**. Tick **Stay logged in** to
+keep your account connected between sessions. Click **Download** when the mod
+page opens. The app saves the file in the right folder. If the window gets
+stuck, close it to open the page in your regular browser and see where to save
+the archive.
 
-For K1/K2 Cutscenes Rescaled, choose a resolution before downloading. K2 also
-downloads the matching add-on pack. After extraction, choose between the archive's
-subtitle and legal-screen alternatives; K2's additional mod cutscenes are opt-in.
-These choices are made before any of the pack's files are installed.
+MEGA, Google Drive, GitHub, Dropbox, the NTCore 4GB Patch page, and direct
+links download automatically. Patch links beside a mod’s name come with the
+main download. Look for the manual badge on other sites.
 
-### Archive extraction and 7-Zip
-
-ZIP files extract without installing anything extra on Windows and Linux. For
-other formats, the app tries 7-Zip, available system tools (Windows tar or Linux
-bsdtar/unar/unrar), and bundled libraries. Not every tool supports every format.
-
-If an installer such as TSLRCM's `tslrcm2022.exe` cannot be unpacked, install
-[7-Zip](https://www.7-zip.org/). Standard installations are detected automatically,
-including Windows installations that are not on PATH. For a portable or custom
-installation, open **Settings > General > Archive extraction**, browse to the
-command-line executable (`7z.exe` on Windows, `7zz` or `7z` on Linux), and click
-**Save 7-Zip path**. The detected executable is shown there. No PATH changes are
-needed. Clear the field to return to automatic detection, then retry the mod.
-
-### 4. Manage your library
-
-The **Library** lists every installed mod with a thumbnail. Search and filter,
-flip a switch to turn a mod on or off, spot duplicates, and import any mod archive
-you like, not just the curated ones.
-
-![Searching and filtering the mod library by name](docs/images/library-search.gif)
-
----
-
-## What you get
-
-|  |  |
-|---|---|
-| 📦 **Guided builds** | Downloads the recommended community mod list in the correct install order. |
-| ⚡ **Automatic TSLPatcher** | A bundled HoloPatcher engine applies TSLPatcher mods with no per-mod clicking. |
-| 🔀 **Turn mods on and off** | Toggle loose-file mods on or off; the app moves their files for you. |
-| ⚠️ **Conflict detection** | Finds files that two mods both change, plus mods that say they are incompatible. |
-| 📥 **Import any mod** | Point it at any archive or folder; it works out the install type and tracks it. |
-| 🔄 **One-click updates** | Checks GitHub for new releases and can update itself in a single click. |
-
-### A closer look
-
-<table>
-  <tr>
-    <td width="50%"><a href="docs/images/02-library.png"><img src="docs/images/02-library.png" alt="Library view with thumbnails, search, method filter, and on/off switches"></a><br><sub><b>Library</b> - every installed mod, with thumbnails, search, and on/off switches.</sub></td>
-    <td width="50%"><a href="docs/images/03-conflicts.png"><img src="docs/images/03-conflicts.png" alt="Conflicts view confirming all installed mods coexist cleanly"></a><br><sub><b>Conflicts</b> - flags mods that fight over the same files before they break your game.</sub></td>
-  </tr>
-  <tr>
-    <td width="50%"><a href="docs/images/04-settings.png"><img src="docs/images/04-settings.png" alt="Settings view with language, sound, and download folder options"></a><br><sub><b>Settings</b> - language, sounds, download folder, account, and updates.</sub></td>
-    <td width="50%"><a href="docs/images/06-activity.png"><img src="docs/images/06-activity.png" alt="Activity log view with copy and export buttons"></a><br><sub><b>Activity</b> - a live log of everything the app does, with copy and export.</sub></td>
-  </tr>
-</table>
-
-> 💡 Tip: on the [project site](https://christophervr.github.io/kotor-mod-manager/)
-> you can click any screenshot to enlarge it.
-
----
-
-## How mods are kept safe
-
-Loose-file mods (Override, Modules, `dialog.tlk`) are fully reversible. Turning one
-off moves its exact files into a per-mod store and restores them when you turn it
-back on. TSLPatcher and HoloPatcher mods change shared files in place, so they are
-recorded as **baked** (captured with a before/after snapshot) and flagged as not
-cleanly toggleable. Conflicts are worked out from file overlap across the mods you
-have enabled: two loose mods overwriting each other is a warning, two baked mods
-merging is just information. Everything lives under `~/.kotor_mod_installer/`
-(`library/`, `disabled/`, `backups/`).
-
----
+For **Cutscenes Rescaled**, pick a resolution before downloading. KOTOR II
+also gets the matching add-on pack. After extraction, choose your subtitles
+and legal screens. You can also opt into the extra KOTOR II mod cutscenes.
 
 ## Frequently asked
 
-**Do I need a DeadlyStream account?**
-Yes. Mods are downloaded from your own authenticated account. The app bundles no
-mod content of its own.
+### What if Nexus stops halfway through a build?
 
-**Does it bundle anything I would otherwise have to install?**
-Yes. The Python backend and the HoloPatcher engine are embedded inside the single
-`.exe`. You do not download or drop in anything extra.
+Nexus limits hourly and daily downloads. Wait a few hours or until the next
+day, then click **Install** again. The app keeps the files you already downloaded.
 
-**Nexus stopped downloading partway through a big build. What now?**
-Nexus Mods limits how much each account can download per hour and per day, so a
-large build (the KOTOR 1 build has dozens of Nexus mods) may not finish in one
-sitting. Nothing is lost: wait a few hours, or until the next day, then press
-Install again. Mods that already downloaded are kept and the app carries on with
-the rest. A Premium account has much higher limits.
+### Archive extraction and 7-Zip
 
-**Will it mess up my game?**
-Loose-file mods can be turned off and fully restored. Patcher-based mods change
-shared files, so those are marked as baked and are not cleanly reversible, which is
-just how TSLPatcher mods work everywhere.
+ZIP files work out of the box. If an installer such as `tslrcm2022.exe`
+won’t unpack, install [7-Zip](https://www.7-zip.org/) and retry. The app
+detects standard installations automatically.
+
+For a portable or custom install, open **Settings > General > Archive extraction**.
+Choose `7z.exe` on Windows or `7zz` or `7z` on Linux, then click **Save 7-Zip path**.
+Clear that field to return to automatic detection.
+
+### How mods are kept safe
+
+When you disable a loose-file mod, the app moves its files into storage and
+puts them back when you enable it. Mods marked **baked** use a patcher to
+merge changes into shared files. The app records before and after snapshots,
+but you can’t cleanly switch those changes off.
+
+In **Conflicts**, overlapping loose files trigger a warning. Two patches
+merging changes into the same file can be normal, so the app lists those for
+information. Your library, disabled files, and backups live under
+`~/.kotor_mod_installer/`.
+
+### Where can I check the download or get help?
+
+Each [release](https://github.com/ChristopherVR/kotor-mod-manager/releases/latest)
+includes a `virus-scan.txt` report with ClamAV results and SHA-256 checksums
+for both downloads. To [report a problem](https://github.com/ChristopherVR/kotor-mod-manager/issues/new/choose),
+include your game, the build you chose, and the relevant entries from **Activity log**.
 
 ---
 
