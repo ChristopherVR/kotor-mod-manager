@@ -317,7 +317,8 @@ export function BuildsView(props: BuildsViewProps) {
         </div>
         <div className="ml-auto flex items-center gap-2">
           <span className="text-xs text-muted-foreground">{t("builds.overall")}</span>
-          <Progress value={overall} className="w-40" />
+          <Progress value={overall} className="w-32 lg:w-40" role="progressbar"
+            aria-label={t("builds.overall")} aria-valuenow={Math.round(overall)} />
           <span className="w-10 text-right font-mono text-xs text-muted-foreground">
             {Math.round(overall)}%
           </span>
@@ -340,7 +341,7 @@ export function BuildsView(props: BuildsViewProps) {
       )}
 
       {/* Build selector */}
-      <div className="flex flex-wrap items-center gap-2 border-b px-6 py-3">
+      <div className="flex flex-wrap items-center gap-2 border-b bg-card px-6 py-3">
         <Select
           value={selectedBuild}
           onChange={(e) => onSelectBuild(e.target.value)}
@@ -393,7 +394,7 @@ export function BuildsView(props: BuildsViewProps) {
       </div>
 
       {mods.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 border-b px-6 py-2">
+        <div className="flex flex-wrap items-center gap-2 border-b bg-card/50 px-6 py-2">
           <div className="relative mr-auto w-64 max-w-full">
             <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
             <Input value={query} onChange={e => setQuery(e.target.value)}
@@ -451,7 +452,7 @@ export function BuildsView(props: BuildsViewProps) {
       <footer className="flex flex-wrap items-center gap-3 border-t bg-card px-6 py-3">
         {!running ? (
           <Button onClick={startInstall} disabled={!ready || mods.length === 0 || selectedCount === 0}>
-            <Play /> {t("builds.installSelected", { count: selectedCount })}
+            <Play fill="currentColor" /> {t("builds.installSelected", { count: selectedCount })}
           </Button>
         ) : (
           <>

@@ -191,3 +191,16 @@ test("mod details do not duplicate guide instructions", async ({ page }) => {
   await page.getByRole("button", { name: /1 Community Patch Pending/ }).click();
   await expect(page.getByText("Install the TPC version.", { exact: true })).toHaveCount(1);
 });
+
+test("switching appearance preserves the build and remembers the theme", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const patch = page.getByRole("checkbox", { name: "Community Patch", exact: true });
+  await patch.click();
+  await page.getByRole("button", { name: "Switch to light mode" }).click();
+  await expect(page.locator("html")).toHaveClass(/light/);
+  await expect(patch).not.toBeChecked();
+  await expect(page.getByRole("heading", { name: "Mod builds" })).toHaveCSS("animation-name", "none");
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Switch to dark mode" })).toBeVisible();
+  await expect(page.locator("html")).toHaveClass(/light/);
+});

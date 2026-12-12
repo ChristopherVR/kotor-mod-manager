@@ -33,27 +33,12 @@ export function Sidebar({
   const settingsItem = NAV_ITEMS.find((n) => n.id === "settings")!;
 
   return (
-    <aside className="flex h-full w-48 shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground">
-      {/* Brand */}
-      <div className="flex items-start gap-2 px-5 py-6">
-        <div className="min-w-0 flex-1">
-          <p className="truncate font-semibold text-foreground">{t("brand.title")}</p>
-          {status && <p className="text-xs text-muted-foreground">v{status.version}</p>}
-        </div>
-        <Tooltip content={isDark ? t("theme.switchToLight") : t("theme.switchToDark")} side="bottom">
-          <button
-            type="button"
-            onClick={() => setTheme(isDark ? "light" : "dark")}
-            aria-label={isDark ? t("theme.switchToLight") : t("theme.switchToDark")}
-            className="-mr-1.5 rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
-          >
-            {isDark ? <Sun className="size-4" /> : <Moon className="size-4" />}
-          </button>
-        </Tooltip>
+    <aside aria-label={t("brand.title")} className="flex h-full w-[clamp(12rem,18vw,14rem)] shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground">
+      <div className="wordmark">
+        <span className="crest" aria-hidden="true" />
+        <p>KOTOR <span>Mod Manager</span></p>
       </div>
-
-      {/* Nav (incl. Settings, all above the account footer) */}
-      <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto">
+      <nav className="flex flex-1 flex-col gap-1 overflow-y-auto pt-4">
         {navItems.map((item) => {
           let trailing: React.ReactNode = null;
           if (item.id === "conflicts" && conflictCount > 0) {
@@ -66,6 +51,7 @@ export function Sidebar({
           return (
             <NavItem
               key={item.id}
+              icon={item.icon}
               label={t(item.labelKey)}
               active={active === item.id}
               onClick={() => onNavigate(item.id)}
@@ -73,15 +59,28 @@ export function Sidebar({
             />
           );
         })}
-        <div className="mt-auto pt-6" />
+        <div className="valley" aria-hidden="true" />
         <NavItem
+          icon={settingsItem.icon}
           label={t(settingsItem.labelKey)}
           active={active === "settings"}
           onClick={() => onNavigate("settings")}
         />
       </nav>
 
-      {/* Account footer - pinned at the very bottom, below all nav items */}
+      <div className="flex items-center justify-between px-5 py-2">
+        <span className="text-xs text-muted-foreground">{status && `v${status.version}`}</span>
+        <Tooltip content={isDark ? t("theme.switchToLight") : t("theme.switchToDark")} side="top">
+          <button
+            type="button"
+            onClick={() => setTheme(isDark ? "light" : "dark")}
+            aria-label={isDark ? t("theme.switchToLight") : t("theme.switchToDark")}
+            className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
+          >
+            {isDark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+          </button>
+        </Tooltip>
+      </div>
       <Separator className="bg-sidebar-border" />
       <div className="p-3">
         <AccountMenu

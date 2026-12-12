@@ -11,6 +11,8 @@ import { Switch } from "@/components/ui/switch";
 import { useLanguage, LOCALES, type Locale } from "@/lib/i18n";
 import { isUiSoundEnabled, setUiSoundEnabled, playClick } from "@/lib/sound";
 import { useTheme, type Theme } from "@/lib/theme";
+import cinzelLicense from "../../../../docs/fonts/cinzel-LICENSE.txt?raw";
+import dmSansLicense from "../../../../docs/fonts/dm-sans-LICENSE.txt?raw";
 import { ArchiveSection } from "./ArchiveSection";
 
 const EMPTY: Settings = { kotor1_path: "", kotor2_path: "", download_dir: "", language: "en", custom_patcher_path: "", seven_zip_path: "", nexus_api_key: "", preferred_resolution: "" };
@@ -305,6 +307,11 @@ export function GeneralSection({ addLog, onRunSetup }: GeneralSectionProps) {
       </Card>
 
       <ArchiveSection addLog={addLog} />
+
+      <details className="text-xs text-muted-foreground">
+        <summary className="cursor-pointer hover:text-foreground">Cinzel &amp; DM Sans · SIL Open Font License</summary>
+        <pre className="mt-3 whitespace-pre-wrap font-sans">{cinzelLicense}{"\n"}{dmSansLicense}</pre>
+      </details>
     </>
   );
 }

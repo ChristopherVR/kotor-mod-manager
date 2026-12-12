@@ -1,26 +1,28 @@
+import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface NavItemProps {
+  icon: LucideIcon;
   label: string;
   active?: boolean;
   onClick: () => void;
   trailing?: React.ReactNode;
 }
 
-export function NavItem({ label, active, onClick, trailing }: NavItemProps) {
+export function NavItem({ icon: Icon, label, active, onClick, trailing }: NavItemProps) {
   return (
     <button
       type="button"
       aria-current={active ? "page" : undefined}
       onClick={onClick}
       className={cn(
-        // Full-width rows, so the active one fills edge to edge with a gold marker.
-        "flex w-full items-center gap-3 border-l-[3px] py-2.5 pl-[17px] pr-5 text-sm transition-colors",
+        "nav-item flex w-full shrink-0 items-center gap-3 px-5 py-3 text-sm font-medium transition-colors",
         active
-          ? "border-primary bg-sidebar-accent font-medium text-foreground"
-          : "border-transparent text-sidebar-foreground hover:bg-accent/50 hover:text-foreground"
+          ? "text-primary"
+          : "text-sidebar-foreground hover:bg-accent/50 hover:text-foreground"
       )}
     >
+      <Icon aria-hidden="true" className="size-[18px] shrink-0" strokeWidth={1.7} />
       <span className="flex-1 truncate text-left">{label}</span>
       {trailing}
     </button>

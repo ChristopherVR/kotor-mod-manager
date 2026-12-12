@@ -3,7 +3,7 @@ import type { Dict } from "./types";
 // Spanish translations. Keep keys in sync with en.ts.
 export const es: Dict = {
   // Brand
-  "brand.title": "Mods de KOTOR",
+  "brand.title": "KOTOR Mod Manager",
 
   // Navigation
   "nav.builds": "Compilaciones",
@@ -294,7 +294,7 @@ export const es: Dict = {
   "theme.system": "Igual que Windows",
   "theme.switchToLight": "Cambiar a modo claro",
   "theme.switchToDark": "Cambiar a modo oscuro",
-  "setup.title": "Bienvenido a KOTOR Mods",
+  "setup.title": "Bienvenido a KOTOR Mod Manager",
   "setup.welcome.title": "Vamos a prepararlo todo",
   "setup.welcome.body": "Unos pasos rápidos para que la app pueda descargar e instalar mods por ti:",
   "setup.welcome.item.game": "Encontrar la carpeta de tu juego KOTOR",
