@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.27.1] - 2026-12-14
+
+### Bug Fixes
+
+- Keep GameFront download checks working on Windows (#137)
+
+### Documentation
+
+- See the refreshed mod manager in the app tour
+
+### Miscellaneous
+
+- Prevent missing tools from blocking release notes (#135)
+- Update the tools that read and save app data (#136)
+- Update the tools that display and test the app’s interface (#138)
+- Update the tools that handle mod downloads and archives (#139)
 ## [0.27.0] - 2026-12-12
 
 ### Features
