@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.27.2] - 2026-12-18
+
+### Bug Fixes
+
+- Explain why a Nexus key was not accepted, and stop good keys failing on some PCs
 ## [0.27.1] - 2026-12-14
 
 ### Bug Fixes
