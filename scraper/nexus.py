@@ -34,7 +34,9 @@ from __future__ import annotations
 import contextlib
 import json
 import re
+import ssl
 import threading
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -137,16 +139,44 @@ GAME_ID = {"KOTOR1": 234, "KOTOR2": 198}
 GAME_DOMAIN = {"KOTOR1": "kotor", "KOTOR2": "kotor2"}
 
 
+_ssl_context: Optional[ssl.SSLContext] = None
+
+
+def _tls() -> ssl.SSLContext:
+    """Trust the certificates shipped with the app as well as the computer's own.
+
+    Windows only fetches some root certificates when a browser first needs them,
+    so on some PCs its list lacks the one Nexus uses. The computer's list is still
+    needed for antivirus tools and networks that add their own certificate.
+    """
+    global _ssl_context
+    if _ssl_context is None:
+        ctx = ssl.create_default_context()
+        try:
+            import certifi
+            ctx.load_verify_locations(cafile=certifi.where())
+        except (ImportError, OSError):
+            pass
+        _ssl_context = ctx
+    return _ssl_context
+
+
+def clean_key(key: str) -> str:
+    """Drop the spaces, line breaks and invisible characters that copying can add."""
+    return "".join(c for c in key or ""
+                   if not c.isspace() and unicodedata.category(c) not in ("Cc", "Cf"))
+
+
 def _get_json(url: str, key: str, timeout: int = 10) -> Optional[dict | list]:
     req = urllib.request.Request(url, headers={
-        "apikey": key,
+        "apikey": clean_key(key),
         "User-Agent": f"{_UA}/{_app_version()}",
         "Application-Name": APP_NAME,
         "Application-Version": _app_version(),
         "Accept": "application/json",
     })
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with urllib.request.urlopen(req, timeout=timeout, context=_tls()) as r:
             _note_limits(r.headers)
             return json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
@@ -156,19 +186,42 @@ def _get_json(url: str, key: str, timeout: int = 10) -> Optional[dict | list]:
         raise
 
 
+def _failure_reason(e: Exception) -> str:
+    """Why a key check failed, as a code the app has a message for."""
+    if isinstance(e, NexusRateLimited):
+        return "rate_limited"
+    if isinstance(e, urllib.error.HTTPError):
+        return "rejected" if e.code == 401 else "nexus_unavailable"
+    cause = e.reason if isinstance(e, urllib.error.URLError) else e
+    if isinstance(cause, ssl.SSLCertVerificationError):
+        return "certificate"
+    if isinstance(cause, OSError):
+        return "connection"
+    return "nexus_unavailable"
+
+
 def validate(key: str) -> dict:
-    """Validate an API key. Returns {ok, name?, error?}."""
+    """
+    Validate an API key. Returns {ok, name?, error?, detail?}.
+
+    error is one of: no_key, bad_characters, rejected, rate_limited, certificate,
+    connection, nexus_unavailable. detail is the technical text, for bug reports.
+    """
+    key = clean_key(key)
     if not key:
         return {"ok": False, "error": "no_key"}
+    if not key.isascii():
+        return {"ok": False, "error": "bad_characters"}
     try:
         data = _get_json(f"{_API}/users/validate.json", key)
         if isinstance(data, dict) and data.get("name"):
             return {"ok": True, "name": data["name"],
                     "is_premium": bool(data.get("is_premium")),
                     "limits": rate_limits()}
-        return {"ok": False, "error": "invalid"}
+        return {"ok": False, "error": "nexus_unavailable",
+                "detail": "Nexus sent an unexpected answer."}
     except Exception as e:
-        return {"ok": False, "error": str(e)}
+        return {"ok": False, "error": _failure_reason(e), "detail": str(e)}
 
 
 # ---------------------------------------------------------------------------
@@ -207,7 +260,7 @@ def sign_in(key: str, persist: bool = True) -> dict:
     result = validate(key)
     if result.get("ok") and persist:
         try:
-            save_api_key(key)
+            save_api_key(clean_key(key))
         except NexusAuthError:
             pass
     return result
@@ -381,7 +434,8 @@ def download_file(game: str, mod_id: int, file_id: int, dest_dir: Path,
     if offset:
         headers["Range"] = f"bytes={offset}-"
     try:
-        r = urllib.request.urlopen(urllib.request.Request(safe_url, headers=headers), timeout=60)
+        r = urllib.request.urlopen(urllib.request.Request(safe_url, headers=headers), timeout=60,
+                                   context=_tls())
     except urllib.error.HTTPError as e:
         if not (offset and e.code == 416):
             raise
@@ -389,7 +443,8 @@ def download_file(game: str, mod_id: int, file_id: int, dest_dir: Path,
         part.unlink(missing_ok=True)
         offset = 0
         r = urllib.request.urlopen(
-            urllib.request.Request(safe_url, headers={"User-Agent": _UA}), timeout=60)
+            urllib.request.Request(safe_url, headers={"User-Agent": _UA}), timeout=60,
+            context=_tls())
     with r:
         resumed = offset > 0 and r.getcode() == 206
         if not resumed:

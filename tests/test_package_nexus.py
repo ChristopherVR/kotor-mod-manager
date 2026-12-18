@@ -36,7 +36,7 @@ def test_nexus_api_requests_name_the_app_and_version(monkeypatch):
         def __exit__(self, *a): return False
         def read(self): return b"{}"
 
-    def fake(req, timeout=0):
+    def fake(req, timeout=0, context=None):
         seen.update({k.lower(): v for k, v in req.header_items()})
         return R()
 

@@ -240,6 +240,13 @@ export const es: Dict = {
   "settings.nexus.valid": "Clave válida - sesión iniciada como {name}",
   "settings.nexus.allowance": "Cuota de Nexus restante: {daily} hoy, {hourly} esta hora.",
   "settings.nexus.invalid": "Clave no válida o no se pudo verificar.",
+  "settings.nexus.error.no_key": "No hay ninguna clave guardada. Pega tu clave de API personal de Nexus y pulsa Guardar.",
+  "settings.nexus.error.bad_characters": "Esta clave contiene caracteres que una clave de Nexus nunca tiene. Cópiala de nuevo desde la página de tu cuenta de Nexus.",
+  "settings.nexus.error.rejected": "Nexus no aceptó esta clave. Copia la clave de API personal completa desde la página de tu cuenta de Nexus o crea una nueva allí.",
+  "settings.nexus.error.rate_limited": "Tu cuenta de Nexus ha alcanzado su límite de solicitudes, así que no se pudo comprobar la clave. Inténtalo más tarde.",
+  "settings.nexus.error.certificate": "No se pudo establecer una conexión segura con Nexus, así que la clave no se comprobó. Revisa la fecha y hora del equipo y cualquier VPN o análisis web del antivirus.",
+  "settings.nexus.error.connection": "No se pudo conectar con Nexus, así que la clave no se comprobó. Revisa tu conexión a internet, VPN o cortafuegos y pulsa Guardar de nuevo.",
+  "settings.nexus.error.nexus_unavailable": "Nexus no pudo comprobar la clave en este momento. Puede que tu clave sea correcta, inténtalo de nuevo en unos minutos.",
 
   // Settings → Patcher
   "settings.patcher.title": "Motor del parcheador",

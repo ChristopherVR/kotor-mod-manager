@@ -240,6 +240,13 @@ export const de: Dict = {
   "settings.nexus.valid": "Schlüssel gültig - angemeldet als {name}",
   "settings.nexus.allowance": "Verbleibendes Nexus-Kontingent: {daily} heute, {hourly} in dieser Stunde.",
   "settings.nexus.invalid": "Schlüssel ungültig oder nicht überprüfbar.",
+  "settings.nexus.error.no_key": "Es ist kein Schlüssel gespeichert. Füge deinen persönlichen Nexus-API-Schlüssel ein und klicke auf Speichern.",
+  "settings.nexus.error.bad_characters": "Dieser Schlüssel enthält Zeichen, die in einem Nexus-Schlüssel nie vorkommen. Kopiere ihn erneut von deiner Nexus-Kontoseite.",
+  "settings.nexus.error.rejected": "Nexus hat diesen Schlüssel nicht akzeptiert. Kopiere den vollständigen persönlichen API-Schlüssel von deiner Nexus-Kontoseite oder erstelle dort einen neuen.",
+  "settings.nexus.error.rate_limited": "Dein Nexus-Konto hat sein Anfragelimit erreicht, daher konnte der Schlüssel nicht geprüft werden. Versuche es später erneut.",
+  "settings.nexus.error.certificate": "Es konnte keine sichere Verbindung zu Nexus hergestellt werden, daher wurde der Schlüssel nicht geprüft. Prüfe Datum und Uhrzeit deines Computers sowie VPN und Web-Scan des Virenschutzes.",
+  "settings.nexus.error.connection": "Nexus war nicht erreichbar, daher wurde der Schlüssel nicht geprüft. Prüfe Internetverbindung, VPN oder Firewall und klicke erneut auf Speichern.",
+  "settings.nexus.error.nexus_unavailable": "Nexus konnte den Schlüssel gerade nicht prüfen. Dein Schlüssel ist vielleicht in Ordnung, versuche es in ein paar Minuten erneut.",
 
   // Settings → Patcher
   "settings.patcher.title": "Patcher-Engine",

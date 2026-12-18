@@ -83,7 +83,10 @@ export interface NexusValidation {
   is_premium?: boolean;
   /** What Nexus last reported about this account's allowance (absent if not sent). */
   limits?: { hourly_remaining?: number; daily_remaining?: number };
+  /** Why the check failed: a code with a settings.nexus.error.* message. */
   error?: string;
+  /** The technical reason, for the activity log and bug reports. */
+  detail?: string;
 }
 
 export interface PatcherStatus {

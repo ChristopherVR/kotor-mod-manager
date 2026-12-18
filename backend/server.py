@@ -564,7 +564,9 @@ def patcher_status() -> dict:
 @app.post("/api/settings")
 def set_settings(s: SettingsModel) -> dict:
     conf = cfg.load()
+    from scraper import nexus
     conf.update(s.model_dump())
+    conf["nexus_api_key"] = nexus.clean_key(s.nexus_api_key)
     cfg.save(conf)
     return {"ok": True}
 

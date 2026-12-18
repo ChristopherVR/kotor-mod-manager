@@ -204,3 +204,21 @@ test("switching appearance preserves the build and remembers the theme", async (
   await expect(page.getByRole("button", { name: "Switch to dark mode" })).toBeVisible();
   await expect(page.locator("html")).toHaveClass(/light/);
 });
+
+for (const [error, message] of [
+  ["rejected", "Nexus did not accept this key."],
+  ["connection", "Nexus could not be reached"],
+  ["certificate", "A secure connection to Nexus could not be made"],
+  ["bad_characters", "This key contains characters"],
+  ["something_new", "Key invalid or could not be verified."],
+]) {
+  test(`a failed Nexus key check explains itself: ${error}`, async ({ page }) => {
+    await page.route("**/api/nexus/validate", route => route.fulfill({ json: { ok: false, error } }));
+    await page.goto("/#settings");
+    await page.reload();
+    await page.getByRole("button", { name: "Account", exact: true }).click();
+    await page.getByRole("textbox", { name: "API key", exact: true }).fill("some-key");
+    await page.getByRole("button", { name: "Save API key", exact: true }).click();
+    await expect(page.getByRole("alert")).toContainText(message);
+  });
+}

@@ -1,4 +1,6 @@
 requests>=2.34.2
+# Root certificates for Nexus, for PCs whose own list is missing one
+certifi
 beautifulsoup4>=4.15.0
 lxml>=6.2.1
 py7zr>=1.1.4

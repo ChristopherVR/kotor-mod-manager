@@ -6,6 +6,17 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useT } from "@/lib/i18n";
 
+const FAILURES = [
+  "no_key", "bad_characters", "rejected", "rate_limited",
+  "certificate", "connection", "nexus_unavailable",
+];
+
+function failureKey(v: NexusValidation): string {
+  return v.error && FAILURES.includes(v.error)
+    ? `settings.nexus.error.${v.error}`
+    : "settings.nexus.invalid";
+}
+
 /** Paste, save and check a Nexus API key. Shared by Settings and the first-run setup. */
 export function NexusKeyForm({
   addLog,
@@ -37,7 +48,12 @@ export function NexusKeyForm({
       const v = await api.nexusValidate();
       setValidation(v);
       onValidated?.(v);
-      addLog(v.ok ? `Nexus key valid (${v.name}).` : `Nexus key invalid.`, v.ok ? "success" : "error");
+      addLog(
+        v.ok
+          ? `Nexus key valid (${v.name}).`
+          : `Nexus key check: ${t(failureKey(v))}${v.detail ? ` (${v.detail})` : ""}`,
+        v.ok ? "success" : "error",
+      );
     } catch (e: any) {
       addLog(`Failed to save Nexus key: ${e?.message}`, "error");
     } finally {
@@ -92,8 +108,8 @@ export function NexusKeyForm({
             {validation.is_premium ? " · Premium" : ""}
           </p>
         ) : (
-          <p className="flex items-center gap-1.5 text-xs text-[hsl(var(--warning))]">
-            <AlertTriangle className="size-3.5" /> {t("settings.nexus.invalid")}
+          <p role="alert" className="flex items-start gap-1.5 text-xs text-[hsl(var(--warning))]">
+            <AlertTriangle className="mt-0.5 size-3.5 shrink-0" /> {t(failureKey(validation))}
           </p>
         )
       )}

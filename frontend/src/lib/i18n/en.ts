@@ -294,6 +294,13 @@ export const en: Dict = {
   "settings.nexus.valid": "Key valid - signed in as {name}",
   "settings.nexus.allowance": "Nexus allowance left: {daily} today, {hourly} this hour.",
   "settings.nexus.invalid": "Key invalid or could not be verified.",
+  "settings.nexus.error.no_key": "No key is saved. Paste your Nexus personal API key, then press Save.",
+  "settings.nexus.error.bad_characters": "This key contains characters a Nexus key never has. Copy it again from your Nexus account page.",
+  "settings.nexus.error.rejected": "Nexus did not accept this key. Copy the whole Personal API Key from your Nexus account page, or create a new one there.",
+  "settings.nexus.error.rate_limited": "Your Nexus account has reached its request limit, so the key could not be checked. Try again later.",
+  "settings.nexus.error.certificate": "A secure connection to Nexus could not be made, so the key was not checked. Check your computer's date and time, and any VPN or antivirus web scanning.",
+  "settings.nexus.error.connection": "Nexus could not be reached, so the key was not checked. Check your internet connection, VPN or firewall, then press Save again.",
+  "settings.nexus.error.nexus_unavailable": "Nexus could not check the key right now. Your key may be fine, so try again in a few minutes.",
 
   // Settings → Account: mod build source (scraping) site
   "settings.source.title": "Mod build source",
