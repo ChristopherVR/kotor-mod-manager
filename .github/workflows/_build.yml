@@ -126,6 +126,11 @@ jobs:
         working-directory: frontend
         run: npx tauri build
 
+      # The app build alone does not compile the WebView2 diagnostic example.
+      - name: Check GameFront download diagnostics
+        working-directory: frontend/src-tauri
+        run: cargo check --release --locked --example gamefront_session
+
       - name: Locate + name the exe
         id: artifact
         shell: pwsh
