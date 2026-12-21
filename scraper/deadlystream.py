@@ -443,12 +443,16 @@ class DeadlyStreamClient:
     def _pace(self) -> None:
         """Space requests to the site at least _MIN_REQUEST_GAP apart, whichever
         download makes them."""
-        with self._pace_lock:
-            now = time.monotonic()
-            start = max(now, self._next_request, self._cooloff_until)
-            self._next_request = start + _MIN_REQUEST_GAP
-        if start > now:
-            time.sleep(start - now)
+        while True:
+            with self._pace_lock:
+                now = time.monotonic()
+                wait = max(self._next_request, self._cooloff_until) - now
+                if wait <= 0:
+                    self._next_request = now + _MIN_REQUEST_GAP
+                    return
+            # Several downloads may wake up late together. Recheck the gap and
+            # any new pause requested by the site before starting a request.
+            time.sleep(wait)
 
     def _get(self, url: str, **kw):
         """GET with the request pace, retrying after a pause when the site asks
