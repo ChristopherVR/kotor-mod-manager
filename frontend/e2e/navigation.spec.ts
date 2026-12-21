@@ -162,6 +162,36 @@ test("Nexus key editing waits for saved settings to load", async ({ page }) => {
   expect((await saved).postDataJSON()).toMatchObject({ nexus_api_key: "test-api-key" });
 });
 
+test("a late settings response cannot clear a new Nexus key", async ({ page }) => {
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(page.getByLabel("Download folder", { exact: true })).toBeEnabled();
+  await expect(page.getByLabel("7-Zip executable (optional)", { exact: true })).toBeEnabled();
+
+  // Strict Mode starts two loads. Hold the obsolete one until after typing.
+  let release!: () => void;
+  const delayed = new Promise<void>(resolve => { release = resolve; });
+  const settings = "http://127.0.0.1:8756/api/settings";
+  await page.route(settings, async route => {
+    await delayed;
+    await route.fallback();
+  }, { times: 1 });
+  const firstLoad = page.waitForRequest(settings);
+  await page.getByRole("button", { name: "Account", exact: true }).click();
+  const request = await firstLoad;
+  const finished = page.waitForEvent("requestfinished", r => r === request);
+  const key = page.locator("#nexuskey");
+  try {
+    await expect(key).toBeEnabled();
+    await key.fill("new-test-key");
+  } finally {
+    release();
+  }
+  await finished;
+  const saved = page.waitForRequest(r => r.url() === settings && r.method() === "POST");
+  await page.getByRole("button", { name: "Save API key", exact: true }).click();
+  expect((await saved).postDataJSON()).toMatchObject({ nexus_api_key: "new-test-key" });
+});
+
 test("7-Zip path can be saved and cleared without overwriting other settings", async ({ page }) => {
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const path = page.getByLabel("7-Zip executable (optional)", { exact: true });
