@@ -22,7 +22,9 @@ def main() -> None:
         # Isolate config and credentials from a developer's real installation.
         env["USERPROFILE"] = temp
         env["HOME"] = temp
-        with open(Path(temp) / "backend.log", "w+", encoding="utf-8") as log:
+        # On Windows the bootloader's child can still hold stdout when the
+        # profile is removed. Let the OS delete the log on the last close.
+        with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as log:
             process = subprocess.Popen(
                 [str(executable), "--port", str(port)], env=env,
                 stdout=log, stderr=subprocess.STDOUT,
