@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.27.3] - 2026-12-21
+
+### Bug Fixes
+
+- Keep Windows and Linux downloads up to date on Nexus Mods (#141)
+- Keep DeadlyStream downloads spaced out on busy PCs (#144)
+- Catch Windows compatibility problems in GameFront download checks (#143)
+
+### Miscellaneous
+
+- Update the tools that run the desktop app (#142)
+- Update the tools that draw icons and test the app (#145)
 ## [0.27.2] - 2026-12-18
 
 ### Bug Fixes
