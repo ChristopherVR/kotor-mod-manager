@@ -33,10 +33,16 @@ export function NexusKeyForm({
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    // Only the current load may populate the field or enable editing.
+    let alive = true;
     api.getSettings().then((s) => {
+      if (!alive) return;
       setNexusKey(s.nexus_api_key || "");
-      if (s.nexus_api_key) api.nexusValidate().then(setValidation).catch(() => {});
-    }).catch(() => {}).finally(() => setLoading(false));
+      if (s.nexus_api_key) {
+        api.nexusValidate().then(v => { if (alive) setValidation(v); }).catch(() => {});
+      }
+    }).catch(() => {}).finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
   }, []);
 
   const saveNexus = async () => {

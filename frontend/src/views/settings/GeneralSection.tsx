@@ -79,7 +79,12 @@ export function GeneralSection({ addLog, onRunSetup }: GeneralSectionProps) {
 
   useEffect(() => {
     // Do not allow edits until this response can no longer overwrite them.
-    api.getSettings().then(setS).catch(() => {}).finally(() => setLoading(false));
+    let alive = true;
+    api.getSettings()
+      .then(settings => { if (alive) setS(settings); })
+      .catch(() => {})
+      .finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
   }, []);
 
   const browse = async () => {
