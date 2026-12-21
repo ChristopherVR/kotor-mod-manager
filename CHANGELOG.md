@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.27.4] - 2026-12-21
+
+### Bug Fixes
+
+- Keep your Nexus key and folder edits when settings load late (#146)
 ## [0.27.3] - 2026-12-21
 
 ### Bug Fixes
