@@ -32,7 +32,7 @@ libc = "0.2"
 # Download diagnostics for the live session probe; not used by the shipped app.
 webview2-com = "0.39.1"
 # Keep the same COM types as webview2-com for GameFront download diagnostics.
-windows-core = "=0.62.2"
+windows-core = "=0.101.0"
 
 [profile.release]
 panic = "abort"
