@@ -197,7 +197,7 @@ export const de: Dict = {
   "settings.general.appearance": "Darstellung",
   "settings.general.appearanceHint": "Dunkel, hell oder wie in Windows eingestellt. Du kannst auch mit dem Sonne/Mond-Knopf in der Seitenleiste wechseln.",
   "settings.general.setup": "Ersteinrichtung",
-  "settings.general.setupHint": "Spiel finden, bei DeadlyStream anmelden und Nexus-Schlüssel hinzufügen noch einmal durchgehen.",
+  "settings.general.setupHint": "Spiel finden, bei DeadlyStream und bei Nexus Mods anmelden noch einmal durchgehen.",
   "settings.general.runSetup": "Einrichtung wiederholen",
 
   // Settings → Game installs

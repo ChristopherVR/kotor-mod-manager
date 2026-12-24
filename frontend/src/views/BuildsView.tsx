@@ -46,7 +46,7 @@ interface BuildsViewProps {
   setRunning: (v: boolean) => void;
   setPaused: (v: boolean) => void;
   requestLogin: () => void;
-  /** Take the player to where the Nexus key is set up. */
+  /** Take the player to where they can sign in to Nexus. */
   onSetupNexus: () => void;
   activeProfile: string;
 }
@@ -205,11 +205,11 @@ export function BuildsView(props: BuildsViewProps) {
     setInstallError(null);
     const fileIds = Array.from(selected);
     const nexusCount = mods.filter((m) => selected.has(m.file_id) && m.source_host === "nexus").length;
-    // Without a Nexus key every Nexus mod fails, so say so before starting
+    // Without a Nexus sign-in every Nexus mod fails, so say so before starting
     // rather than after a long run full of errors. Asked fresh each time, since
     // the key may have been added in Settings since the app started.
-    const nexusKeySet = nexusCount === 0 || await api.status().then((s) => s.nexus_key_set !== false, () => true);
-    if (!nexusKeySet) {
+    const nexusSignedIn = nexusCount === 0 || await api.status().then((s) => s.nexus_signed_in !== false, () => true);
+    if (!nexusSignedIn) {
       if (!(await confirm({
         message: t("builds.nexusNoKeyWarn", { count: nexusCount }),
         confirmLabel: t("builds.nexusNoKeyContinue"),

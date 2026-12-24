@@ -26,7 +26,7 @@ interface SetupWizardProps {
 }
 
 // A short walk-through on first launch: find the game, sign in to DeadlyStream,
-// add a Nexus key. Every step can be skipped and done later in Settings.
+// sign in to Nexus. Every step can be skipped and done later in Settings.
 export function SetupWizard({
   open, onFinish, loggedIn, username, onLoggedIn, profiles, refreshProfiles, addLog,
 }: SetupWizardProps) {
@@ -43,7 +43,7 @@ export function SetupWizard({
 
   useEffect(() => {
     if (!open) return;
-    api.status().then((s) => setNexusOk(!!s.nexus_key_set)).catch(() => {});
+    api.status().then((s) => setNexusOk(!!s.nexus_signed_in)).catch(() => {});
   }, [open]);
 
   const idx = STEPS.indexOf(step);

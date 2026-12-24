@@ -3,7 +3,9 @@
 Players connect the app to Nexus Mods by signing in with their Nexus account.
 It follows the Nexus guide
 [Using OAuth 2.0 and PKCE in your application](https://modding.wiki/en/api/oauth2-guide).
-The app never asks for a password or a personal API key.
+The app never asks for a password or a personal API key. If an older version
+saved an API key, the app deletes it from its settings file and the OS keyring
+the next time it starts.
 
 ## Registration details for Nexus Mods
 

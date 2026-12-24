@@ -197,7 +197,7 @@ export const es: Dict = {
   "settings.general.appearance": "Apariencia",
   "settings.general.appearanceHint": "Oscuro, claro o igual que Windows. También puedes cambiarlo con el botón de sol/luna de la barra lateral.",
   "settings.general.setup": "Configuración inicial",
-  "settings.general.setupHint": "Vuelve a buscar tu juego, iniciar sesión en DeadlyStream y añadir una clave de Nexus.",
+  "settings.general.setupHint": "Vuelve a buscar tu juego, iniciar sesión en DeadlyStream y en Nexus Mods.",
   "settings.general.runSetup": "Repetir configuración",
 
   // Settings → Game installs

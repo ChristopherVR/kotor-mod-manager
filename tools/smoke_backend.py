@@ -23,6 +23,8 @@ def main() -> None:
         # Isolate config and credentials from a developer's real installation.
         env["USERPROFILE"] = temp
         env["HOME"] = temp
+        # The Windows password store is not part of the profile folder.
+        env["PYTHON_KEYRING_BACKEND"] = "keyring.backends.null.Keyring"
         token = env["KMI_API_TOKEN"] = secrets.token_urlsafe(32)
 
         def get(path: str, headers: dict):

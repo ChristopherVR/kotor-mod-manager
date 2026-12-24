@@ -659,3 +659,33 @@ def test_start_route_saves_the_typed_client_id(monkeypatch):
     assert out["ok"] and _query(out["url"])["client_id"] == "from_box"
     state = server.nexus_oauth_state()
     assert state["built_in_client"] is False and state["client_id"] == "from_box"
+
+
+# ---------------------------------------------------------------------------
+# The API key older versions saved
+# ---------------------------------------------------------------------------
+
+def test_a_saved_api_key_is_deleted_and_the_rest_is_kept(monkeypatch, tmp_path, rsa_key, clean):
+    import config
+    monkeypatch.setattr(config, "CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(config, "CONFIG_FILE", tmp_path / "config.json")
+    config.save({**config.load(), "nexus_api_key": "old-secret", "language": "de"})
+    clean.store[(oauth.SERVICE_NAME, "__api_key__")] = "old-secret"
+    _sign_in(monkeypatch, rsa_key)
+
+    oauth.forget_legacy_api_key()
+    assert "old-secret" not in (tmp_path / "config.json").read_text(encoding="utf-8")
+    assert config.load()["language"] == "de"
+    assert "old-secret" not in clean.store.values()
+    monkeypatch.setattr(oauth, "_loaded", False)
+    assert oauth.signed_in()    # shares the keyring entry's service name, but stays
+
+
+def test_an_api_key_cannot_be_saved_again(monkeypatch):
+    from backend import server
+    from backend.models import SettingsModel
+    saved = {}
+    monkeypatch.setattr(server.cfg, "load", dict)
+    monkeypatch.setattr(server.cfg, "save", saved.update)
+    server.set_settings(SettingsModel(**{"language": "en", "nexus_api_key": "old-secret"}))
+    assert "nexus_api_key" not in saved and "nexus_api_key" not in server.get_settings()

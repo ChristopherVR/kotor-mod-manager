@@ -271,7 +271,7 @@ def status() -> dict:
         "shim_available": holo is not None,
         "shim_path": str(holo) if holo else None,
         "current_build": state.current_build,
-        "nexus_key_set": _nexus_key_set(),
+        "nexus_signed_in": _nexus_signed_in(),
         "nexus_oauth_available": _nexus_oauth.available(),
     }
 
@@ -282,7 +282,7 @@ def _nexus_auth():
     return nexus.current_auth()
 
 
-def _nexus_key_set() -> bool:
+def _nexus_signed_in() -> bool:
     """Whether the player is signed in to Nexus, so the UI can warn before Nexus
     mods fail."""
     return bool(_nexus_auth())
@@ -1262,6 +1262,7 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8756)
     args = parser.parse_args()
     _nexus_oauth.set_port(args.port)
+    _nexus_oauth.forget_legacy_api_key()
     if not _API_TOKEN_GIVEN:
         # Only when run by hand: the desktop app always passes its own token.
         print(f"No {security.TOKEN_ENV} was set, so this run made its own. To use the UI in "

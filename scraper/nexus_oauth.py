@@ -570,6 +570,24 @@ def _load() -> Optional[dict]:
     return _cache
 
 
+def forget_legacy_api_key() -> None:
+    """Delete the personal API key that older versions of the app saved, in
+    config.json and in the OS keyring. Nothing reads it anymore."""
+    import config as cfg
+    try:
+        conf = cfg.load()
+        if "nexus_api_key" in conf:
+            del conf["nexus_api_key"]
+            cfg.save(conf)
+    except OSError:
+        pass  # Settings cannot be written right now; tried again at the next start.
+    if keyring is not None:
+        try:
+            keyring.delete_password(SERVICE_NAME, "__api_key__")
+        except Exception:
+            pass  # There was none, or there is no usable keyring.
+
+
 # ---------------------------------------------------------------------------
 # Using the sign-in
 # ---------------------------------------------------------------------------

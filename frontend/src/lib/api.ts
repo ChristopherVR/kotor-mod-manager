@@ -63,7 +63,7 @@ export interface AppStatus {
   shim_path: string | null;
   current_build: string;
   /** Whether the player is signed in to Nexus (Nexus mods fail without it). */
-  nexus_key_set?: boolean;
+  nexus_signed_in?: boolean;
   /** Whether "Sign in with Nexus Mods" is offered in this build. */
   nexus_oauth_available?: boolean;
 }
