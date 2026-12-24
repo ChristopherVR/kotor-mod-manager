@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.29.0] - 2026-12-24
+
+### Features
+
+- Keep your Nexus key and accounts private to this app
+- Settings opens your Nexus account details instantly
+
+### Bug Fixes
+
+- Only ever send your Nexus key to Nexus Mods itself
+- Stop reading Nexus Mods web pages to find a mod
+- A busy Nexus no longer makes your saved key look wrong during setup
 ## [0.28.0] - 2026-12-24
 
 ### Features
