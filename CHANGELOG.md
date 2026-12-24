@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.28.0] - 2026-12-24
+
+### Features
+
+- Choose which version of a mod to install, and fix black clothing, bump map errors and broken Twi'lek heads
+
+### Build & CI
+
+- Stop uploading new releases to Nexus Mods
 ## [0.27.4] - 2026-12-21
 
 ### Bug Fixes
