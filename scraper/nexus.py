@@ -25,8 +25,8 @@ So `download_file` supports both: pass the nxm parameters for a free account, or
 nothing at all for Premium. `parse_nxm` turns the URL the browser hands over
 into those parameters, which is what a registered `nxm://` handler receives.
 
-The search helper below uses the site autocomplete because the public API has no
-name-search endpoint; the officially-supported accurate lookup is by file MD5.
+Requests go through `scraper.nexus_http`, which only talks to approved Nexus
+endpoints. Mod names are looked up with the public v2 search API.
 """
 
 from __future__ import annotations
@@ -44,13 +44,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
+from scraper import nexus_http
+
 try:
     import keyring
 except ImportError:  # keyring is optional for library use
     keyring = None
 
 _API = "https://api.nexusmods.com/v1"
-_SEARCH = "https://search.nexusmods.com/mods"
+_API_V2 = "https://api.nexusmods.com/v2"
 _UA = "kotor-mod-installer"
 # Nexus's API acceptable use policy asks every client to name itself and give its
 # current version. The name must stay the same across releases.
@@ -135,30 +137,7 @@ def _rate_limited_error() -> NexusRateLimited:
         "by pressing Install. Mods already downloaded are kept.")
 
 # KOTOR game identifiers on Nexus.
-GAME_ID = {"KOTOR1": 234, "KOTOR2": 198}
 GAME_DOMAIN = {"KOTOR1": "kotor", "KOTOR2": "kotor2"}
-
-
-_ssl_context: Optional[ssl.SSLContext] = None
-
-
-def _tls() -> ssl.SSLContext:
-    """Trust the certificates shipped with the app as well as the computer's own.
-
-    Windows only fetches some root certificates when a browser first needs them,
-    so on some PCs its list lacks the one Nexus uses. The computer's list is still
-    needed for antivirus tools and networks that add their own certificate.
-    """
-    global _ssl_context
-    if _ssl_context is None:
-        ctx = ssl.create_default_context()
-        try:
-            import certifi
-            ctx.load_verify_locations(cafile=certifi.where())
-        except (ImportError, OSError):
-            pass
-        _ssl_context = ctx
-    return _ssl_context
 
 
 def clean_key(key: str) -> str:
@@ -167,16 +146,20 @@ def clean_key(key: str) -> str:
                    if not c.isspace() and unicodedata.category(c) not in ("Cc", "Cf"))
 
 
-def _get_json(url: str, key: str, timeout: int = 10) -> Optional[dict | list]:
-    req = urllib.request.Request(url, headers={
-        "apikey": clean_key(key),
+def _get_json(url: str, key: Optional[str], timeout: int = 10,
+              body: Optional[dict] = None) -> Optional[dict | list]:
+    """Call an approved Nexus endpoint. body: sent as JSON (a POST) when given."""
+    data = None if body is None else json.dumps(body).encode("utf-8")
+    req = urllib.request.Request(url, data=data, headers={
+        **({"apikey": clean_key(key)} if key else {}),
+        **({"Content-Type": "application/json"} if data else {}),
         "User-Agent": f"{_UA}/{_app_version()}",
         "Application-Name": APP_NAME,
         "Application-Version": _app_version(),
         "Accept": "application/json",
     })
     try:
-        with urllib.request.urlopen(req, timeout=timeout, context=_tls()) as r:
+        with nexus_http.open_approved(req, timeout=timeout) as r:
             _note_limits(r.headers)
             return json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
@@ -459,7 +442,7 @@ def download_file(game: str, mod_id: int, file_id: int, dest_dir: Path,
         headers["Range"] = f"bytes={offset}-"
     try:
         r = urllib.request.urlopen(urllib.request.Request(safe_url, headers=headers), timeout=60,
-                                   context=_tls())
+                                   context=nexus_http.tls())
     except urllib.error.HTTPError as e:
         if not (offset and e.code == 416):
             raise
@@ -468,7 +451,7 @@ def download_file(game: str, mod_id: int, file_id: int, dest_dir: Path,
         offset = 0
         r = urllib.request.urlopen(
             urllib.request.Request(safe_url, headers={"User-Agent": _UA}), timeout=60,
-            context=_tls())
+            context=nexus_http.tls())
     with r:
         resumed = offset > 0 and r.getcode() == 206
         if not resumed:
@@ -621,32 +604,31 @@ def search_url(game: str, name: str) -> str:
     return f"https://www.nexusmods.com/{domain}/search/?gsearch={q}&gsearchtype=mods"
 
 
-def search_by_name(name: str, game: str, key: str) -> Optional[str]:
+_NAME_SEARCH = """query($filter: ModsFilter) {
+  mods(filter: $filter, count: 20) { nodes { modId name } }
+}"""
+
+
+def search_by_name(name: str, game: str) -> Optional[str]:
     """
-    Resolve a mod name to its real Nexus page URL via the site search
-    autocomplete. Returns None if no confident match / unavailable.
+    Resolve a mod name to its real Nexus page URL with the official search API,
+    which is public, so no key is sent. Returns None unless one mod clearly
+    matches: the same name, or the only result.
     """
-    if not name or not key:
+    domain = GAME_DOMAIN.get(game)
+    if not name or not domain:
         return None
-    gid = GAME_ID.get(game)
-    if not gid:
-        return None
-    url = f"{_SEARCH}?terms={urllib.parse.quote_plus(name)}&game_id={gid}"
+    query = {"query": _NAME_SEARCH, "variables": {"filter": {
+        "name": [{"value": name, "op": "WILDCARD"}],
+        "gameDomainName": [{"value": domain, "op": "EQUALS"}]}}}
     try:
-        data = _get_json(url, key, timeout=8)
+        data = _get_json(f"{_API_V2}/graphql", None, timeout=8, body=query)
+        nodes = data["data"]["mods"]["nodes"]
+        same = [n for n in nodes if n["name"].strip().casefold() == name.strip().casefold()]
+        match = same[0] if same else nodes[0] if len(nodes) == 1 else None
+        return mod_page_url(game, int(match["modId"])) if match else None
     except Exception:
         return None
-    results = (data or {}).get("results") if isinstance(data, dict) else None
-    if not results:
-        return None
-    top = results[0]
-    # Prefer the explicit url; otherwise build from mod_id.
-    if top.get("url"):
-        u = top["url"]
-        return u if u.startswith("http") else f"https:{u}" if u.startswith("//") else u
-    if top.get("mod_id"):
-        return mod_page_url(game, int(top["mod_id"]))
-    return None
 
 
 def lookup_by_md5(md5_hash: str, game: str, key: str) -> Optional[str]:

@@ -24,12 +24,12 @@ from scraper import nexus
 def test_each_failure_has_its_own_reason(monkeypatch, failure, reason):
     def fail(*a, **k):
         raise failure
-    monkeypatch.setattr(nexus.urllib.request, "urlopen", fail)
+    monkeypatch.setattr(nexus.nexus_http, "open_approved", fail)
     assert nexus.validate("KEY")["error"] == reason
 
 
 def test_unusable_keys_are_not_sent(monkeypatch):
-    monkeypatch.setattr(nexus.urllib.request, "urlopen",
+    monkeypatch.setattr(nexus.nexus_http, "open_approved",
                         lambda *a, **k: pytest.fail("should not contact Nexus"))
     assert nexus.validate(" \n\u200b")["error"] == "no_key"
     assert nexus.validate("caf\u00e9") == {"ok": False, "error": "bad_characters"}
@@ -44,7 +44,7 @@ def test_stray_characters_are_removed_before_sending(monkeypatch):
         sent.append(req.get_header("Apikey"))
         return Reply(b'{"name": "Player"}')
 
-    monkeypatch.setattr(nexus.urllib.request, "urlopen", answer)
+    monkeypatch.setattr(nexus.nexus_http, "open_approved", answer)
     assert nexus.validate("\ufeff ab+/\r\ncd\u200b--ef==\u00a0")["ok"]
     assert sent == ["ab+/cd--ef=="]
 
@@ -61,7 +61,7 @@ def test_saving_settings_cleans_the_key(monkeypatch):
 
 def test_bundled_certificates_cover_a_computer_without_its_own(monkeypatch):
     monkeypatch.setattr(ssl.SSLContext, "load_default_certs", lambda *a, **k: None)
-    monkeypatch.setattr(nexus, "_ssl_context", None)
-    ctx = nexus._tls()
+    monkeypatch.setattr(nexus.nexus_http, "_ssl_context", None)
+    ctx = nexus.nexus_http.tls()
     assert ctx.verify_mode == ssl.CERT_REQUIRED and ctx.check_hostname
     assert any("ISRG Root X1" in str(c["subject"]) for c in ctx.get_ca_certs())
