@@ -1765,6 +1765,7 @@ dependencies = [
 name = "kotor-mod-installer"
 version = "0.28.0"
 dependencies = [
+ "getrandom 0.3.4",
  "libc",
  "rust-ini",
  "serde",

@@ -1,5 +1,5 @@
 // REST + WebSocket client for the local FastAPI backend (the Tauri sidecar).
-import { isTauri } from "./tauri";
+import { backendToken, isTauri } from "./tauri";
 
 export interface GameFrontRequest {
   id: string;
@@ -200,11 +200,15 @@ export type WsEvent =
       total: number; mod: string; done?: boolean }
   | { type: "pipeline"; event: "started" | "finished"; [k: string]: unknown };
 
-async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
-    headers: { "Content-Type": "application/json" },
+async function send(path: string, init?: RequestInit): Promise<Response> {
+  return fetch(`${BASE}${path}`, {
     ...init,
+    headers: { "Content-Type": "application/json", "X-KMI-Token": await backendToken() },
   });
+}
+
+async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await send(path, init);
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw Object.assign(new Error((data as any)?.error || res.statusText), {
@@ -400,8 +404,12 @@ export const api = {
   modInfo: (fileId: string, slug: string, game: string) =>
     req<ModInfo>(
       `/api/mod/info?file_id=${encodeURIComponent(fileId)}&slug=${encodeURIComponent(slug)}&game=${game}`),
-  imageProxy: (url: string) =>
-    `${BASE}/api/mod/image?url=${encodeURIComponent(url)}`,
+  /** A mod screenshot, fetched through the backend. */
+  image: async (url: string): Promise<Blob> => {
+    const res = await send(`/api/mod/image?url=${encodeURIComponent(url)}`);
+    if (!res.ok) throw new Error(res.statusText);
+    return res.blob();
+  },
   patcherStatus: () => req<PatcherStatus>("/api/patcher/status"),
   openUrl: (url: string) =>
     req<{ ok: boolean }>(
@@ -445,8 +453,17 @@ export function connectEvents(
   let closed = false;
   let retry: ReturnType<typeof setTimeout> | null = null;
 
-  const open = () => {
-    ws = new WebSocket(WS_URL);
+  const open = async () => {
+    let token: string;
+    try {
+      token = await backendToken();
+    } catch {
+      if (!closed) retry = setTimeout(open, 1000);
+      return;
+    }
+    if (closed) return;
+    // Browsers cannot set headers on a WebSocket, so the token is a subprotocol.
+    ws = new WebSocket(WS_URL, token ? ["kmi", token] : ["kmi"]);
     ws.onopen = () => onOpen?.();
     ws.onmessage = (m) => {
       try {

@@ -33,6 +33,20 @@ The port never changes. The desktop app always starts its local backend on
 | Sign out | Calls `https://users.nexusmods.com/oauth/revoke` (best effort) and deletes the local copy. |
 | Storage | Tokens stay in the OS keyring (Windows Credential Manager), never in a file and never on a server. |
 
+## Who can use the local backend
+
+Any program or web page on the computer can reach `127.0.0.1`, so the backend
+only answers the app itself (`backend/security.py`):
+
+- The desktop app makes a random 256-bit token at every launch and gives it only
+  to the backend and its own window. Every request and the WebSocket must carry
+  it, so another program cannot start a sign-in or use the Nexus account.
+- CORS allows only the app's own window (`http://tauri.localhost` on Windows,
+  `tauri://localhost` on Linux). Requests from any other origin are refused.
+- Requests addressed to any other host name are refused (DNS rebinding).
+- The OAuth callback is the only path that works without the token, because the
+  player's browser opens it. It needs the one-time `state` value.
+
 Downloads keep the usual Nexus rules. Premium accounts download directly. Free
 accounts download only after the player clicks "Mod manager download" on the mod
 page, which hands the app an `nxm://` link.

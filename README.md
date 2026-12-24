@@ -206,6 +206,7 @@ Prerequisites: Python 3.12, Node 20+, Rust (stable).
 # 1. Python backend
 pip install -r requirements.txt
 python tools/setup_holopatcher.py          # build the headless shim once
+export KMI_API_TOKEN=dev                   # any value; the UI must send the same one
 python -m backend.server --port 8756       # runs the API (leave running)
 
 # 2. Frontend (in another terminal)
@@ -217,7 +218,8 @@ npm run tauri dev                          # spawns its own backend + opens the 
 `npm run tauri dev` launches the Rust shell, which embeds + spawns the backend, so
 for a pure dev loop you usually only need step 2. Run the backend manually (step 1)
 when iterating on Python, or to use the UI in a plain browser at
-`http://localhost:5173`. The Rust build embeds the backend exe at compile time, so
+`http://localhost:5173`: run `VITE_BACKEND_TOKEN=dev npm run dev`, with the same
+value as `KMI_API_TOKEN`. The backend refuses requests without it. The Rust build embeds the backend exe at compile time, so
 `frontend/src-tauri/binaries/kotor-backend.exe` must exist before building.
 
 ### Build the single .exe locally
