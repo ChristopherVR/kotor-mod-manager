@@ -671,8 +671,6 @@ def set_active(req: ActiveProfileRequest) -> dict:
 # Mod details (description / screenshots / Nexus link)
 # ---------------------------------------------------------------------------
 
-_BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-               "(KHTML, like Gecko) Chrome/120.0 Safari/537.36")
 _CACHE_TTL = 86400  # 24 hours
 
 
@@ -717,45 +715,26 @@ def _write_json_cache(filename: str, key: str, data) -> None:
 
 
 _MODINFO_CACHE: dict = _read_json_cache("mod_info.json")
-_NEXUS_CACHE: dict = _read_json_cache("nexus_urls.json")
+_NEXUS_CACHE: dict = _read_json_cache("nexus_pages.json")
 
 
 def _resolve_nexus_url(name: str, game: str) -> str:
     """
-    Find the actual Nexus mod page for `name`. Uses the Nexus search API
-    for an accurate match, then a best-effort scrape, then a search
-    URL. Cached per (game, name).
+    The Nexus page for `name`, found with the official search API. When that has
+    no clear match or cannot be reached, a link to the Nexus search page for the
+    player to open; the app never reads Nexus web pages itself. Matches are
+    cached per (game, name).
     """
     from scraper import nexus
-    domain = nexus.GAME_DOMAIN.get(game, "kotor")
-    fallback = nexus.search_url(game, name)
-    if not name:
-        return fallback
     ckey = f"{game}:{name.lower()}"
     if ckey in _NEXUS_CACHE:
         return _NEXUS_CACHE[ckey]
-
-    result = fallback
-    # 1. The official search API (accurate, public).
     url = nexus.search_by_name(name, game)
-    if url:
-        _NEXUS_CACHE[ckey] = url
-        _write_json_cache("nexus_urls.json", ckey, url)
-        return url
-    # 2. Best-effort HTML scrape of the public search page.
-    try:
-        import re as _re
-        import requests as _rq
-        r = _rq.get(fallback, headers={"User-Agent": _BROWSER_UA}, timeout=5)
-        if r.status_code == 200:
-            m = _re.search(rf"/{_re.escape(domain)}/mods/(\d+)", r.text)
-            if m:
-                result = f"https://www.nexusmods.com/{domain}/mods/{m.group(1)}"
-    except Exception:
-        pass
-    _NEXUS_CACHE[ckey] = result
-    _write_json_cache("nexus_urls.json", ckey, result)
-    return result
+    if not url:
+        return nexus.search_url(game, name)
+    _NEXUS_CACHE[ckey] = url
+    _write_json_cache("nexus_pages.json", ckey, url)
+    return url
 
 
 @app.get("/api/mod/info")
