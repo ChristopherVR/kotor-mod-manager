@@ -40,7 +40,7 @@ def test_nexus_api_requests_name_the_app_and_version(monkeypatch):
         seen.update({k.lower(): v for k, v in req.header_items()})
         return R()
 
-    monkeypatch.setattr(nexus.urllib.request, "urlopen", fake)
+    monkeypatch.setattr(nexus.nexus_http, "open_approved", fake)
     nexus._get_json("https://api.nexusmods.com/v1/users/validate.json", "k")
     assert seen["application-name"] == "KOTOR Mod Installer"
     assert seen["application-version"] == nexus._app_version() != "0.0.0"

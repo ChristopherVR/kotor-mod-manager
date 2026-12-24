@@ -719,17 +719,12 @@ def _resolve_nexus_url(name: str, game: str) -> str:
         return _NEXUS_CACHE[ckey]
 
     result = fallback
-    api_key = cfg.load().get("nexus_api_key", "")
-    # 1. Official-ish API search (accurate, needs a key).
-    if api_key:
-        try:
-            url = nexus.search_by_name(name, game, api_key)
-            if url:
-                _NEXUS_CACHE[ckey] = url
-                _write_json_cache("nexus_urls.json", ckey, url)
-                return url
-        except Exception:
-            pass
+    # 1. The official search API (accurate, public).
+    url = nexus.search_by_name(name, game)
+    if url:
+        _NEXUS_CACHE[ckey] = url
+        _write_json_cache("nexus_urls.json", ckey, url)
+        return url
     # 2. Best-effort HTML scrape of the public search page.
     try:
         import re as _re
