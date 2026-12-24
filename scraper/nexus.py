@@ -33,6 +33,7 @@ from __future__ import annotations
 import contextlib
 import json
 import re
+import ssl
 import threading
 import urllib.error
 import urllib.parse
@@ -174,6 +175,28 @@ def _auth_headers(auth) -> dict:
     return {"Authorization": f"Bearer {auth}"} if auth else {}
 
 
+_ssl_context: Optional[ssl.SSLContext] = None
+
+
+def _tls() -> ssl.SSLContext:
+    """Trust the certificates shipped with the app as well as the computer's own.
+
+    Windows only fetches some root certificates when a browser first needs them,
+    so on some PCs its list lacks the one Nexus uses. The computer's list is still
+    needed for antivirus tools and networks that add their own certificate.
+    """
+    global _ssl_context
+    if _ssl_context is None:
+        ctx = ssl.create_default_context()
+        try:
+            import certifi
+            ctx.load_verify_locations(cafile=certifi.where())
+        except (ImportError, OSError):
+            pass
+        _ssl_context = ctx
+    return _ssl_context
+
+
 def _get_json(url: str, auth, timeout: int = 10, _retry: bool = True) -> Optional[dict | list]:
     req = urllib.request.Request(url, headers={
         **_auth_headers(auth),
@@ -183,7 +206,7 @@ def _get_json(url: str, auth, timeout: int = 10, _retry: bool = True) -> Optiona
         "Accept": "application/json",
     })
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with urllib.request.urlopen(req, timeout=timeout, context=_tls()) as r:
             _note_limits(r.headers)
             return json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
@@ -196,8 +219,27 @@ def _get_json(url: str, auth, timeout: int = 10, _retry: bool = True) -> Optiona
         raise
 
 
+def _failure_reason(e: Exception) -> str:
+    """Why a key check failed, as a code the app has a message for."""
+    if isinstance(e, NexusRateLimited):
+        return "rate_limited"
+    if isinstance(e, urllib.error.HTTPError):
+        return "rejected" if e.code == 401 else "nexus_unavailable"
+    cause = e.reason if isinstance(e, urllib.error.URLError) else e
+    if isinstance(cause, ssl.SSLCertVerificationError):
+        return "certificate"
+    if isinstance(cause, OSError):
+        return "connection"
+    return "nexus_unavailable"
+
+
 def validate(auth) -> dict:
-    """Check the sign-in against Nexus. Returns {ok, name?, is_premium?, error?}."""
+    """
+    Check the sign-in against Nexus. Returns {ok, name?, is_premium?, error?, detail?}.
+
+    error is one of: not_signed_in, rejected, rate_limited, certificate,
+    connection, nexus_unavailable. detail is the technical text, for bug reports.
+    """
     if not auth:
         return {"ok": False, "error": "not_signed_in"}
     try:
@@ -206,9 +248,10 @@ def validate(auth) -> dict:
             return {"ok": True, "name": data["name"],
                     "is_premium": bool(data.get("is_premium")),
                     "limits": rate_limits()}
-        return {"ok": False, "error": "invalid"}
+        return {"ok": False, "error": "nexus_unavailable",
+                "detail": "Nexus sent an unexpected answer."}
     except Exception as e:
-        return {"ok": False, "error": str(e)}
+        return {"ok": False, "error": _failure_reason(e), "detail": str(e)}
 
 
 # ---------------------------------------------------------------------------
@@ -270,15 +313,22 @@ def list_files(game: str, mod_id: int, key: str) -> list[dict]:
 
 
 def pick_files(files: list[dict], keep_names: Optional[list[str]] = None,
-               ignore_names: Optional[list[str]] = None) -> list[dict]:
+               ignore_names: Optional[list[str]] = None,
+               variant: Optional[list[str]] = None,
+               choose: "Optional[Callable]" = None) -> list[dict]:
     """
     Choose which of a mod's files to download.
 
     Build guides say "download only X" / "skip Y"; without those, take the
     primary MAIN file (newest if there are several). Old, archived and deleted
     files are never offered.
+
+    variant: version markers the guide recommends ("2x", "tpc"). Only one
+    version of the same content is ever returned. choose(versions, recommended)
+    lets the player pick it; each version is given as a label.
     """
     from scraper.deadlystream import download_name_excluded, download_name_matches
+    from scraper.variants import narrow, one_per_family, with_versions
 
     usable = [f for f in files
               if (f.get("category_name") or "").upper()
@@ -290,6 +340,18 @@ def pick_files(files: list[dict], keep_names: Optional[list[str]] = None,
     def newest(fs: list[dict]) -> dict:
         return max(fs, key=lambda f: f.get("uploaded_timestamp") or 0)
 
+    def label(f: dict) -> str:
+        return f.get("name") or f.get("file_name") or ""
+
+    def one_version(picked: list[dict]) -> list[dict]:
+        by_label: dict[str, dict] = {}
+        for f in sorted(usable, key=lambda f: f.get("uploaded_timestamp") or 0):
+            by_label[label(f)] = f
+        by_label.update({label(f): f for f in picked})
+        wanted = [label(f) for f in picked]
+        offered = with_versions(wanted, list(by_label))
+        return [by_label[n] for n in one_per_family(offered, variant, wanted, choose)]
+
     if keep_names:
         # The exact file first; a name that merely starts the same is a last resort.
         named = [f for f in usable
@@ -298,11 +360,16 @@ def pick_files(files: list[dict], keep_names: Optional[list[str]] = None,
             named = [f for f in usable
                      if download_name_matches(f.get("file_name", ""), keep_names)]
         if named:
-            return named
+            return one_version(named)
     mains = [f for f in usable if (f.get("category_name") or "").upper() == "MAIN"]
     primary = [f for f in mains if f.get("is_primary")]
+    if variant and mains:
+        # The page's primary file may be the version the guide advises against.
+        best = narrow([label(f) for f in mains], variant)
+        if len(best) < len(mains):
+            return one_version([newest([f for f in mains if label(f) in best])])
     pool = primary or mains or usable
-    return [newest(pool)] if pool else []
+    return one_version([newest(pool)]) if pool else []
 
 
 def download_link(game: str, mod_id: int, file_id: int, auth,
@@ -380,7 +447,8 @@ def download_file(game: str, mod_id: int, file_id: int, dest_dir: Path,
     if offset:
         headers["Range"] = f"bytes={offset}-"
     try:
-        r = urllib.request.urlopen(urllib.request.Request(safe_url, headers=headers), timeout=60)
+        r = urllib.request.urlopen(urllib.request.Request(safe_url, headers=headers), timeout=60,
+                                   context=_tls())
     except urllib.error.HTTPError as e:
         if not (offset and e.code == 416):
             raise
@@ -388,7 +456,8 @@ def download_file(game: str, mod_id: int, file_id: int, dest_dir: Path,
         part.unlink(missing_ok=True)
         offset = 0
         r = urllib.request.urlopen(
-            urllib.request.Request(safe_url, headers={"User-Agent": _UA}), timeout=60)
+            urllib.request.Request(safe_url, headers={"User-Agent": _UA}), timeout=60,
+            context=_tls())
     with r:
         resumed = offset > 0 and r.getcode() == 206
         if not resumed:

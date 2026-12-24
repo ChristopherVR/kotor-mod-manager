@@ -47,7 +47,7 @@ hiddenimports += [
 ]
 # keyring backend + project runtime deps that static analysis can miss.
 hiddenimports += collect_submodules("keyring.backends")
-hiddenimports += ["py7zr", "rarfile", "lxml._elementpath", "bs4"]
+hiddenimports += ["py7zr", "rarfile", "lxml._elementpath", "bs4", "certifi"]
 if sys.platform == "win32":
     hiddenimports += ["win32ctypes.core", "win32timezone"]
 else:

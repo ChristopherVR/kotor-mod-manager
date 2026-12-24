@@ -8,6 +8,7 @@ multi-ecosystem-groups:
       day: "monday"
       time: "06:00"
       timezone: "Etc/UTC"
+    open-pull-requests-limit: 10
     commit-message:
       prefix: "chore"
 
@@ -32,9 +33,6 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "Etc/UTC"
-    open-pull-requests-limit: 10
-    commit-message:
-      prefix: "chore"
     multi-ecosystem-group: "tauri"
     patterns:
       - "@tauri-apps/*"
@@ -55,13 +53,14 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "Etc/UTC"
-    open-pull-requests-limit: 10
-    commit-message:
-      prefix: "chore"
     multi-ecosystem-group: "tauri"
     patterns:
       - "tauri"
       - "tauri-*"
+    # WebView2 0.39.1 still uses windows-core 0.62.2 for the GameFront probe.
+    ignore:
+      - dependency-name: "windows-core"
+        versions: ["=0.101.0"]
     groups:
       cargo-minor-and-patch:
         exclude-patterns:

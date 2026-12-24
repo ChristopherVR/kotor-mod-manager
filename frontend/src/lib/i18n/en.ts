@@ -3,7 +3,7 @@ import type { Dict } from "./types";
 // English is the source of truth. Keep keys in sync across en/es/de.
 export const en: Dict = {
   // Brand
-  "brand.title": "KOTOR Mods",
+  "brand.title": "KOTOR Mod Manager",
 
   // Navigation
   "nav.builds": "Builds",
@@ -276,6 +276,11 @@ export const en: Dict = {
   "settings.account.signedInHint": "Connected to DeadlyStream.",
   "settings.account.notSignedIn": "Not signed in",
   "settings.account.notSignedInHint": "Sign in to DeadlyStream to download mods that require an account.",
+  "settings.gamefront.signedInHint": "Connected to GameFront. Mod downloads from GameFront use this sign-in.",
+  "settings.gamefront.notSignedInHint": "Sign in to GameFront to download mods hosted there. Tick Stay logged in so the app remembers you.",
+  "settings.gamefront.desktopOnly": "GameFront sign-in is only available in the desktop app.",
+  "settings.gamefront.signedOut": "Signed out of GameFront.",
+  "settings.gamefront.openFailed": "Could not open GameFront: {error}",
 
   // Settings → Nexus
   "settings.nexus.title": "Nexus Mods",
@@ -357,7 +362,7 @@ export const en: Dict = {
   "theme.system": "Match Windows",
   "theme.switchToLight": "Switch to light mode",
   "theme.switchToDark": "Switch to dark mode",
-  "setup.title": "Welcome to KOTOR Mods",
+  "setup.title": "Welcome to KOTOR Mod Manager",
   "setup.welcome.title": "Let's get you set up",
   "setup.welcome.body": "A few quick steps so the app can download and install mods for you:",
   "setup.welcome.item.game": "Find your KOTOR game folder",

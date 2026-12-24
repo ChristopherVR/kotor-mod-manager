@@ -88,6 +88,24 @@ K1_CUTSCENES_REMASTERED = {
 # Each value is a dict of Directives field names -> verified value, plus the
 # optional pseudo-field "note" (free text shown to the player, never acted on).
 
+# Taris Reskin: only Part 1 and Part 2, and the sky textures must go first. The
+# archive names its folders Taris_Tex_Part1, Taris_Tex_Part2, SithBase and
+# Dantooine_Estates, so those exact names are matched (the guide's wording,
+# "Part 1" and "Sith Base", matches nothing and would install everything). The
+# guide says to delete the sky files "sorted by name" from LTS_sky0001 to
+# LTS_SKY0005, which takes in the two "Fix" files that sort between them.
+K1_TARIS_RESKIN = {
+    "layer": LAYER_AREA,
+    "file_only": ["Taris_Tex_Part1", "Taris_Tex_Part2"],
+    "file_except": ["Dantooine_Estates", "SithBase",
+                    "LTS_Bsky01.tga", "LTS_Bsky02.tga",
+                    "LTS_sky0001.tga", "LTS_Sky0001Fix.tga",
+                    "LTS_sky0002.tga", "LTS_sky0003.tga",
+                    "LTS_sky0004.tga", "LTS_Sky0004Fix.tga",
+                    "LTS_sky0005.tga"],
+    "requires_patch": True,
+}
+
 K1_SPOILERFREE: dict[str, dict] = {
 
     # -- Layer 0: dialogue and bugfix groundwork ---------------------------
@@ -173,7 +191,7 @@ K1_SPOILERFREE: dict[str, dict] = {
     # [16] Ultimate Character Overhaul - 2x .tpc build, patches come later (176).
     "guide:16": {
         "layer": LAYER_AREA,
-        "download_only": ["2x", "tpc"],
+        "download_variant": ["2x", "tpc"],
         "note": "Main package only - the UCO compatibility patches are entry 176.",
     },
 
@@ -215,8 +233,7 @@ K1_SPOILERFREE: dict[str, dict] = {
     "2517": {"layer": LAYER_NPC},
 
     # [34] This one wants .tga, NOT .tpc - the opposite of the Ultimate packs.
-    "2514": {"layer": LAYER_NPC, "download_only": [".tga"],
-             "download_ignore": [".tpc"], "requires_patch": True},
+    "2514": {"layer": LAYER_NPC, "download_variant": ["tga"], "requires_patch": True},
 
     # [35] Slim vs original necks is player taste. Slim is the installer
     # default; the choice cascades to entry 111's "Original Necks" folder.
@@ -253,7 +270,7 @@ K1_SPOILERFREE: dict[str, dict] = {
     "2164": {"layer": LAYER_ANTAGONIST},
     "1962": {"layer": LAYER_ANTAGONIST},
     "guide:45": {"layer": LAYER_UI_COSMETIC},
-    "1213": {"layer": LAYER_PC, "download_only": ["V2"], "file_except": ["V1 Looks"]},
+    "1213": {"layer": LAYER_PC, "download_variant": ["v2"], "file_except": ["V1 Looks"]},
 
     # -- Layer 6: clothing --------------------------------------------------
 
@@ -389,7 +406,7 @@ K1_SPOILERFREE: dict[str, dict] = {
     "938": {
         "layer": LAYER_SKYBOX,
         "namespace_preferences": ["Medium"],
-        "download_only": ["Medium"],
+        "download_variant": ["m"],
         "note": "Medium textures recommended: very large cockpit textures slow "
                 "Ebon Hawk loads and risk save corruption.",
     },
@@ -414,16 +431,8 @@ K1_SPOILERFREE: dict[str, dict] = {
     "2247": {"layer": LAYER_HAWK,
              "note": "The version without overlays is recommended."},
 
-    # [91] Only Part 1 and Part 2, and seven sky textures must go first.
-    "guide:91": {
-        "layer": LAYER_AREA,
-        "file_only": ["Part 1", "Part 2"],
-        "file_except": ["Dantooine Estates", "Sith Base",
-                        "LTS_Bsky01.tga", "LTS_Bsky02.tga",
-                        "LTS_sky0001.tga", "LTS_sky0002.tga", "LTS_sky0003.tga",
-                        "LTS_sky0004.tga", "LTS_sky0005.tga"],
-        "requires_patch": True,
-    },
+    # [91] Taris Reskin - see K1_TARIS_RESKIN (the K1 Full build has it at 92).
+    "guide:91": K1_TARIS_RESKIN,
 
     "guide:92": {"layer": LAYER_SKYBOX},
 
@@ -671,18 +680,9 @@ K1_SPOILERFREE: dict[str, dict] = {
 
     # [176] The UCO patch set, applied in the guide's stated order and only for
     # the mods actually in this build.
-    "guide:176": {
-        "layer": LAYER_PATCHES,
-        "requires": ["guide:16"],
-        "file_except": ["Better Twi'lek Male Heads", "Republic Soldier's New Shade",
-                        "JC's Mandalorian Armor", "Mandalorian"],
-        "note": "Order: JC's Minor Fixes compatch (delete N_CommM02-N_CommM08 "
-                "from Aesthetics Improvements), then K1CP (delete PLC_SSldCrps.tpc), "
-                "then the remaining patches matching mods in this build. Skip the "
-                "Better Twi'lek Male Heads and Republic Soldier's New Shade "
-                "patches, and JC's Mandalorian Armor (entry 179 covers it better). "
-                "For Thigh-High Boots, apply both NPC Replacement and Optional.",
-    },
+    # Which patches and files to leave out depends on the mods the player has;
+    # that is read from the guide's text (see _parse_companion_files).
+    "guide:176": {"layer": LAYER_PATCHES, "requires": ["guide:16"]},
 
     # [177] Both components: the Override folder, plus only the PFBBL/PMBBL
     # player clothing files.
@@ -703,16 +703,9 @@ K1_SPOILERFREE: dict[str, dict] = {
                 "Soldier Fix are installed.",
     },
 
-    # [179] 2x .tpc, and the cleaner.bat/cleanlist step is a manual pre-step.
-    "2659": {
-        "layer": LAYER_PATCHES,
-        "download_only": ["2x", "tpc"],
-        "manual_only": True,
-        "manual_reason": "Needs the mod's cleaner.bat plus cleanlist_k1_sf.txt run "
-                         "against the 'Copy contents to KotOR's Override folder' "
-                         "folder to strip files that clash with the rest of the "
-                         "build, before anything is copied to Override.",
-    },
+    # [179] 2x .tpc. The guide's cleanlist is applied by the app itself (see
+    # installer/cleanlist.py), so cleaner.bat never has to be run.
+    "2659": {"layer": LAYER_PATCHES, "download_variant": ["2x", "tpc"]},
 
     # -- Layer 17: widescreen ----------------------------------------------
 
@@ -785,6 +778,7 @@ K1_SPOILERFREE_NOTES = {
 # the same steps as in the spoiler-free build (entries 186 and 188 here), and
 # the two cutscene packs (entries 196 and 197 here).
 K1_FULL = {
+    "guide:92": K1_TARIS_RESKIN,
     "guide:186": {"tool_step": "laa"},
     "1159": {"tool_step": "hrmenus"},
     "2380": K1_CUTSCENES_RESCALED,

@@ -10,9 +10,9 @@ use tauri::Manager;
 fn download_diagnostics(window: &tauri::WebviewWindow) {
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::{DownloadStartingEventHandler, StateChangedEventHandler};
-    use windows::core::Interface;
+    use windows_core::{Interface, Result};
     let _ = window.with_webview(|webview| unsafe {
-        let result = (|| -> windows::core::Result<()> {
+        let result = (|| -> Result<()> {
             let core = webview
                 .controller()
                 .CoreWebView2()?

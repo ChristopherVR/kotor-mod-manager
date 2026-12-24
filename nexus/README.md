@@ -4,6 +4,9 @@ This folder keeps the manager's Nexus listing text alongside the release pipelin
 It follows the `kotor-coop` setup: paste the page BBCode manually, then let GitHub
 Actions upload each new file version to separate Windows and Linux file groups.
 
+Releases are no longer published to Nexus Mods automatically. The steps below only
+apply again if the repository variable `NEXUS_PUBLISH` is set to `true`.
+
 ## Page checklist
 
 | Field | Value |

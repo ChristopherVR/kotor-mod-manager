@@ -3,7 +3,7 @@ import type { Dict } from "./types";
 // Spanish translations. Keep keys in sync with en.ts.
 export const es: Dict = {
   // Brand
-  "brand.title": "Mods de KOTOR",
+  "brand.title": "KOTOR Mod Manager",
 
   // Navigation
   "nav.builds": "Compilaciones",
@@ -222,6 +222,11 @@ export const es: Dict = {
   "settings.account.signedInHint": "Conectado a DeadlyStream.",
   "settings.account.notSignedIn": "Sin sesión iniciada",
   "settings.account.notSignedInHint": "Inicia sesión en DeadlyStream para descargar mods que requieran una cuenta.",
+  "settings.gamefront.signedInHint": "Conectado a GameFront. Las descargas de mods de GameFront usan esta sesión.",
+  "settings.gamefront.notSignedInHint": "Inicia sesión en GameFront para descargar los mods alojados allí. Marca Mantener sesión iniciada para que la app te recuerde.",
+  "settings.gamefront.desktopOnly": "El inicio de sesión en GameFront solo está disponible en la app de escritorio.",
+  "settings.gamefront.signedOut": "Sesión de GameFront cerrada.",
+  "settings.gamefront.openFailed": "No se pudo abrir GameFront: {error}",
 
   // Settings → Nexus
   "settings.nexus.title": "Nexus Mods",
@@ -290,7 +295,7 @@ export const es: Dict = {
   "theme.system": "Igual que Windows",
   "theme.switchToLight": "Cambiar a modo claro",
   "theme.switchToDark": "Cambiar a modo oscuro",
-  "setup.title": "Bienvenido a KOTOR Mods",
+  "setup.title": "Bienvenido a KOTOR Mod Manager",
   "setup.welcome.title": "Vamos a prepararlo todo",
   "setup.welcome.body": "Unos pasos rápidos para que la app pueda descargar e instalar mods por ti:",
   "setup.welcome.item.game": "Encontrar la carpeta de tu juego KOTOR",

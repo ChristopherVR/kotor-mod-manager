@@ -17,13 +17,16 @@ export function ArchiveSection({ addLog }: { addLog: (message: string, tag?: str
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
+    let alive = true;
     Promise.all([api.getSettings(), api.extractorStatus()])
       .then(([settings, status]) => {
+        if (!alive) return;
         setPath(settings.seven_zip_path ?? "");
         setResolved(status.seven_zip_path);
       })
-      .catch(() => addLog(t("settings.archive.loadFailed"), "error"))
-      .finally(() => setLoading(false));
+      .catch(() => { if (alive) addLog(t("settings.archive.loadFailed"), "error"); })
+      .finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
   }, []);
 
   const persist = async (value: string) => {

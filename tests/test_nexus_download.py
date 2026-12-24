@@ -269,7 +269,7 @@ def test_download_file_requests_the_escaped_url(tmp_path, monkeypatch):
         def __exit__(self, *a): pass
         def read(self, n, _d=[b"PK", b""]): return _d.pop(0) if _d else b""
 
-    def fake_open(req, timeout=0):
+    def fake_open(req, timeout=0, context=None):
         seen.append(req.full_url)
         return R()
 

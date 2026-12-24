@@ -1,6 +1,10 @@
-"""Keep Nexus file names within the API's limits before uploading binaries."""
+"""Check the names and descriptions sent to Nexus for both platforms."""
 
+import os
 import re
+import subprocess
+import sys
+import textwrap
 from pathlib import Path
 
 import pytest
@@ -30,3 +34,20 @@ def test_upload_uses_the_validated_name_without_appending_version():
     assert "NEXUS_DISPLAY_NAME: ${{ matrix.nexus_name }}" in WORKFLOW
     assert "display_name: ${{ env.NEXUS_DISPLAY_NAME }}" in WORKFLOW
     assert '${#NEXUS_DISPLAY_NAME}" -gt 50' in WORKFLOW
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="The upload step runs on Ubuntu")
+@pytest.mark.parametrize("filename,ending", [("description.txt", ""), ("description-linux.txt", "\n")])
+def test_description_ends_before_the_actions_delimiter(tmp_path, filename, ending):
+    step = WORKFLOW.split("id: description", 1)[1].split("run: |", 1)[1].split("\n\n", 1)[0]
+    notes = "KOTOR Mod Installer\n\nFixed mod downloads."
+    (tmp_path / "nexus").mkdir()
+    (tmp_path / "nexus" / filename).write_text(notes + ending, encoding="utf-8")
+    output = tmp_path / "output"
+    subprocess.run(
+        ["bash", "-e", "-c", textwrap.dedent(step)], cwd=tmp_path, check=True,
+        env={**os.environ, "DESCRIPTION_FILE": filename, "GITHUB_OUTPUT": str(output)},
+    )
+    header, body = output.read_text(encoding="utf-8").split("\n", 1)
+    assert header.startswith("body<<")
+    assert body == f"{notes}\n{header.removeprefix('body<<')}\n"

@@ -69,7 +69,7 @@ export function SetupWizard({
   const configured = profiles.filter((p) => p.path);
 
   return (
-    <Dialog open={open} onClose={onFinish} title={t("setup.title")} className="max-w-lg">
+    <Dialog open={open} onClose={onFinish} title={t("setup.title")} className="setup-wizard max-h-[95vh] max-w-lg overflow-y-auto">
       {/* Progress dots */}
       <div className="mb-5 flex items-center gap-1.5" aria-hidden>
         {STEPS.map((s, i) => (

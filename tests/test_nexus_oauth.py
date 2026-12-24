@@ -380,7 +380,7 @@ def test_api_requests_use_a_bearer_token(monkeypatch, rsa_key):
     _, _, token = _sign_in(monkeypatch, rsa_key)
     seen = []
 
-    def fake_urlopen(req, timeout=10):
+    def fake_urlopen(req, timeout=10, context=None):
         seen.append({k.lower(): v for k, v in req.header_items()})
         return _Resp(b'{"name": "TestAccount", "is_premium": false}')
     monkeypatch.setattr(nexus.urllib.request, "urlopen", fake_urlopen)
@@ -401,7 +401,7 @@ def test_a_401_refreshes_once_and_retries(monkeypatch, rsa_key):
                         lambda *a, **k: {"access_token": new, "expires_in": 21600})
     calls = []
 
-    def fake_urlopen(req, timeout=10):
+    def fake_urlopen(req, timeout=10, context=None):
         calls.append(req.get_header("Authorization"))
         if len(calls) == 1:
             raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {}, None)

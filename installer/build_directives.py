@@ -17,6 +17,8 @@ break someone's game, so silence beats a guess.
 import re
 from dataclasses import dataclass, field
 
+from scraper.variants import recommended_tokens
+
 # Tokens that identify a "compatible with the community patch" install option.
 # The builds ALWAYS install the K1 Community Patch / TSLRCM first, so whenever a
 # later mod offers a compatible option, that is the one to pick.
@@ -122,6 +124,19 @@ class Directives:
     download_only: list[str] = field(default_factory=list)
     # Download record name substrings to skip.
     download_ignore: list[str] = field(default_factory=list)
+    # Version markers the guide recommends ("2x", "tpc") for a mod that offers
+    # the same content in several versions. See scraper/variants.py.
+    download_variant: list[str] = field(default_factory=list)
+    # The entry stands for the compatibility patches on another mod's page: get
+    # only those for mods the player has, never the page's main file.
+    companion_files: bool = False
+    # Patches to leave out: [(mod the patch is for, only if this mod is used)].
+    # An empty condition means always.
+    companion_skip: list = field(default_factory=list)
+    # Files to leave out when another mod is used: [(that mod, [files])].
+    file_except_if: list = field(default_factory=list)
+    # Name of the guide's "cleanlist" of files other mods already cover.
+    cleanlist: str = ""
     # Additional packs paired with the player's chosen resolution and frame rate.
     resolution_companions: list[str] = field(default_factory=list)
     # Loose-file selection: keep only files matching these substrings ...
@@ -197,7 +212,8 @@ class Directives:
             self.pre_install_delete, self.skip_if,
             self.requires, self.rename_after, self.pre_patch_delete,
             self.tolerate_patcher_errors, self.no_overwrite, self.manual_only,
-            self.tool_step,
+            self.tool_step, self.download_variant, self.companion_files,
+            self.companion_skip, self.file_except_if, self.cleanlist,
         ])
 
     def summary(self) -> str:
@@ -207,7 +223,11 @@ class Directives:
             bits.append("picks the community-patch-compatible option")
         elif self.namespace_preferences:
             bits.append(f"picks the '{self.namespace_preferences[0]}' option")
-        if self.download_only:
+        if self.companion_files:
+            bits.append("installs only the patches for mods you use")
+        if self.cleanlist:
+            bits.append("leaves out files your other mods already cover")
+        if self.download_only or self.download_variant:
             bits.append("downloads only the recommended file")
         if self.file_only or self.file_except:
             bits.append("copies only the recommended files")
@@ -294,7 +314,19 @@ def _clauses(text: str) -> list[str]:
 
 
 def _parse_download_choice(text: str, dirs: Directives) -> None:
+    # "Ignore the txi.rar file" - but not "unless ..., skip X.zip", which depends
+    # on something only the player knows.
+    for sent in _split_sentences(text):
+        if re.search(r"\b(?:unless|if|in which case)\b", sent, re.I):
+            continue
+        for fn in re.findall(
+            r"\b(?:ignore|skip)\s+(?:the\s+)?['\"]?([\w\-]+(?:[ .][\w\-]+)*?\.(?:rar|zip|7z|exe))\b",
+            sent, re.I,
+        ):
+            dirs.download_ignore.append(fn)
+
     if "download" not in text.lower():
+        dirs.download_ignore = _dedupe(dirs.download_ignore)
         return
 
     # ---- EXCLUSIONS ----
@@ -358,6 +390,75 @@ def _parse_download_choice(text: str, dirs: Directives) -> None:
 
     dirs.download_only = _dedupe(dirs.download_only)
     dirs.download_ignore = _dedupe(dirs.download_ignore)
+
+
+def _parse_download_variant(text: str, dirs: Directives) -> None:
+    """"I recommend the 2x version", "MAKE SURE it is the .tpc file version"."""
+    text = re.sub(r"\(\s*not\b[^)]*\)", " ", _FILENAME_RE.sub(" ", text), flags=re.I)
+    for clause in _clauses(text):
+        if (re.search(r"\b(?:recommend|download|make sure|get|grab|use)\b", clause, re.I)
+                and re.search(r"\b(?:version|format|file ?type|option)\b", clause, re.I)
+                and not re.search(r"\b(?:against|whether|your choice)\b", clause, re.I)
+                and not _NEG_RE.search(clause)):
+            dirs.download_variant.extend(recommended_tokens(clause))
+    dirs.download_variant = _dedupe(dirs.download_variant)
+
+
+_NUMBERED_RE = re.compile(r"^(.*?)(\d+)$")
+
+
+def _listed_files(text: str) -> list[str]:
+    """File names in a list, with "N_CommM01 - 06" written out in full."""
+    out: list[str] = []
+    for m in re.finditer(
+            r"\b(\w*_\w*\d)(\.\w{3})?(?:\s*(?:-|\u2013|through|to)\s*(\w*\d)(?:\.\w{3})?\b)?", text):
+        first, ext, last = m.group(1), m.group(2) or ".*", m.group(3)
+        names = [first]
+        if last:
+            a, b = _NUMBERED_RE.match(first), _NUMBERED_RE.match(last)
+            if a and b and int(a[2]) <= int(b[2]) < int(a[2]) + 100:
+                names = [f"{a[1]}{i:0{len(a[2])}d}" for i in range(int(a[2]), int(b[2]) + 1)]
+        out += [n + ext for n in names]
+    return out
+
+
+def _parse_companion_files(text: str, dirs: Directives) -> None:
+    """An entry made of the compatibility patches on another mod's page."""
+    if not (re.search(r"[\"']?optional files[\"']?\s+section", text, re.I)
+            and re.search(r"\bcompatch", text, re.I)):
+        return
+    dirs.companion_files = True
+    # Files to delete here come out of the patches. Copies that other mods put
+    # in the game are the ones to keep.
+    dirs.file_except.extend(dirs.pre_install_delete)
+    dirs.pre_install_delete = []
+
+    condition = r"(?:,?\s+if\s+(?:you\s+chose\s+to\s+use|you(?:'re| are)\s+using|using)\s+([^,;.)]+))?"
+    subject = r"([A-Z][\w'\u2019 -]*?)"
+    for m in re.finditer(
+            r"\b(?:[Ss]kip(?:ping)?|against using)\s+(?:the\s+)?(?:(?:compatch|patch)\s+for\s+)?"
+            + subject + condition + r"\s*(?=[,;.)])", text):
+        dirs.companion_skip.append((m.group(1).strip(), (m.group(2) or "").strip()))
+
+    for m in re.finditer(r"\bdelete\b((?:(?!\bdelete\b|\.\s).){3,200}?),?\s+if\s+using\s+([^,;.)]+)",
+                         text, re.I):
+        files = _listed_files(m.group(1))
+        folder = re.search(r"\bfrom\s+the\s+([\w' -]+?)\s+folder\b", m.group(1), re.I)
+        if folder:
+            files = [f"{folder.group(1)}/{f}" for f in files]
+        if files:
+            dirs.file_except_if.append((m.group(2).strip(), files))
+    for m in re.finditer(r"\bif\s+(?:using|utilizing)\s+([^,;.]+),\s+(?:also\s+)?delete\s+"
+                         r"(.{3,300}?)(?=\.\s|$)", text, re.I):
+        files = _listed_files(m.group(2))
+        if files:
+            dirs.file_except_if.append((m.group(1).strip(), files))
+            dirs.file_except = [f for f in dirs.file_except
+                                if f.lower() not in {x.lower() for x in files}]
+
+    for m in re.finditer(r"\bexclude\s+the\s+files\s+in\s+the\s+([\w' -]+?)\s+folder\b", text, re.I):
+        dirs.file_except.append(m.group(1))
+    dirs.file_except = _dedupe(dirs.file_except)
 
 
 def _parse_file_selection(text: str, dirs: Directives) -> None:
@@ -637,7 +738,8 @@ def _path_matches(rel_path: str, entry: str) -> bool:
     """Does a relative file path match a selection entry?
 
     Entries are either an extension ('.dds'), a folder name ('MacOS', 'Patch'),
-    or a filename ('N_SithComM.mdl'). Matching is case-insensitive and uses
+    or a filename ('N_SithComM.mdl', or 'N_CommM01.*' for any type). 'Folder/file'
+    limits a filename to one folder. Matching is case-insensitive and uses
     whole path components (not loose substrings) so 'Patch' can't match
     'patcher.exe'.
     """
@@ -649,6 +751,15 @@ def _path_matches(rel_path: str, entry: str) -> bool:
         return False
     if e.startswith("."):
         return fname.endswith(e)
+    if "/" in e:
+        folder, e = e.rsplit("/", 1)
+
+        def plain(s: str) -> str:   # "Aesthetics Improvements" = "Aesthetic Improvement"
+            return re.sub(r"s\b|[^a-z0-9]", "", s)
+        if plain(folder) not in [plain(p) for p in parts[:-1]]:
+            return False
+    if e.endswith(".*"):
+        return fname.rsplit(".", 1)[0] == e[:-2]
     return e == fname or e in parts
 
 
@@ -718,9 +829,14 @@ def parse_directives(instructions: str, warnings: str = "",
     )
     _parse_namespace(text, dirs)
     _parse_download_choice(text, dirs)
+    _parse_download_variant(text, dirs)
     _parse_file_selection(text, dirs)
     _parse_order_and_deps(text, dirs)
     _parse_rename_copies(text, dirs)
     _parse_manual_notes(text, dirs)
     _parse_skip_if(text, dirs)
+    _parse_companion_files(text, dirs)
+    m = re.search(r"\bcleanlist[\w-]*\.txt\b", text, re.I)
+    if m:
+        dirs.cleanlist = m.group(0)
     return dirs

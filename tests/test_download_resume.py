@@ -80,7 +80,7 @@ def nexus_server(monkeypatch):
     monkeypatch.setattr(nexus, "file_info", lambda *a, **k: {"file_name": "big.zip"})
     monkeypatch.setattr(nexus, "download_link", lambda *a, **k: "https://cdn/big file.zip")
 
-    def urlopen(req, timeout=0):
+    def urlopen(req, timeout=0, context=None):
         rng = req.headers.get("Range")
         if rng:
             start = int(rng.split("=")[1].split("-")[0])

@@ -272,18 +272,18 @@ class _Resp:
         pass
 
 
-def _client(statuses, monkeypatch):
+def _client(statuses, monkeypatch, *, oversleep=0.0):
     import scraper.deadlystream as ds
     sleeps, clock = [], [0.0]
 
     def sleep(s):   # a fake clock, so the result doesn't hang on the OS timer
         sleeps.append(s)
-        clock[0] += s
+        clock[0] += s + oversleep
     monkeypatch.setattr(ds.time, "sleep", sleep)
     monkeypatch.setattr(ds.time, "monotonic", lambda: clock[0])
     c = ds.DeadlyStreamClient()
-    seq = list(statuses)
-    c._session.get = lambda url, **kw: _Resp(seq.pop(0) if len(seq) > 1 else seq[0])
+    seq = [s if isinstance(s, _Resp) else _Resp(s) for s in statuses]
+    c._session.get = lambda url, **kw: seq.pop(0) if len(seq) > 1 else seq[0]
     return c, sleeps
 
 
@@ -300,14 +300,19 @@ def test_a_refusal_that_keeps_coming_is_returned_after_the_retries(monkeypatch):
 
 
 def test_retry_after_from_the_site_is_honoured(monkeypatch):
-    import scraper.deadlystream as ds
-    sleeps = []
-    monkeypatch.setattr(ds.time, "sleep", sleeps.append)
-    c = ds.DeadlyStreamClient()
-    seq = [_Resp(429, {"Retry-After": "12"}), _Resp(200)]
-    c._session.get = lambda url, **kw: seq.pop(0)
+    c, sleeps = _client([_Resp(429, {"Retry-After": "12"}), 200], monkeypatch)
     assert c._get("https://deadlystream.com/x").status_code == 200
     assert 12 in sleeps
+
+
+def test_request_after_a_late_wakeup_still_waits_for_the_gap(monkeypatch):
+    import scraper.deadlystream as ds
+    c, _ = _client([200], monkeypatch, oversleep=1.0)
+    starts = []
+    for _ in range(3):
+        c._get("https://deadlystream.com/x")
+        starts.append(ds.time.monotonic())
+    assert starts[2] - starts[1] >= ds._MIN_REQUEST_GAP
 
 
 def test_requests_are_spaced_out_across_threads(monkeypatch):
