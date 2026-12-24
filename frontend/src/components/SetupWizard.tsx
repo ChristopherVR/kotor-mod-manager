@@ -4,7 +4,7 @@ import { api, type GameKey, type Profile } from "@/lib/api";
 import { Dialog } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { LoginForm } from "@/components/LoginDialog";
-import { NexusKeyForm } from "@/components/NexusKeyForm";
+import { keyUsable, NexusKeyForm } from "@/components/NexusKeyForm";
 import { cn } from "@/lib/utils";
 import { useT } from "@/lib/i18n";
 
@@ -146,7 +146,7 @@ export function SetupWizard({
                 {t("settings.nexus.getKey")} <ExternalLink className="size-3" />
               </button>
             </p>
-            <NexusKeyForm addLog={addLog} onValidated={(v) => setNexusOk(v.ok)} />
+            <NexusKeyForm addLog={addLog} onValidated={(v) => setNexusOk(keyUsable(v))} />
           </StepBody>
         )}
 

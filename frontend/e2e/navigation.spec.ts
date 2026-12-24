@@ -252,3 +252,21 @@ for (const [error, message] of [
     await expect(page.getByRole("alert")).toContainText(message);
   });
 }
+
+for (const [error, done] of [["rate_limited", true], ["rejected", false]] as const) {
+  test(`first-run setup after a key check that was ${error}`, async ({ page }) => {
+    await page.route("**/api/setup", route => route.fulfill({ json: { show: true } }));
+    await page.route("**/api/games/detect", route => route.fulfill({ json: { installs: [] } }));
+    await page.route("**/api/nexus/validate**", route => route.fulfill({ json: { ok: false, error } }));
+    await page.reload();
+    const wizard = page.getByRole("dialog");
+    await wizard.getByRole("button", { name: "Get started", exact: true }).click();
+    await wizard.getByRole("button", { name: "Skip for now", exact: true }).click();   // no game yet
+    await wizard.getByRole("button", { name: "Next", exact: true }).click();           // DeadlyStream is signed in
+    const field = page.locator("#nexuskey");
+    await field.fill("some-key");
+    await page.getByRole("button", { name: "Save API key", exact: true }).click();
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(wizard.getByRole("button", { name: done ? "Next" : "Skip for now", exact: true })).toBeVisible();
+  });
+}

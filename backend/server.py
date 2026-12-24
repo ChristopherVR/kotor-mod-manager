@@ -576,8 +576,11 @@ def patcher_status() -> dict:
 def set_settings(s: SettingsModel) -> dict:
     conf = cfg.load()
     from scraper import nexus
+    previous_key = conf.get("nexus_api_key", "")
     conf.update(s.model_dump())
     conf["nexus_api_key"] = nexus.clean_key(s.nexus_api_key)
+    if conf["nexus_api_key"] != previous_key:
+        nexus.forget_rate_limits()  # They were the previous account's.
     cfg.save(conf)
     return {"ok": True}
 

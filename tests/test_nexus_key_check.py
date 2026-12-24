@@ -65,3 +65,28 @@ def test_bundled_certificates_cover_a_computer_without_its_own(monkeypatch):
     ctx = nexus.nexus_http.tls()
     assert ctx.verify_mode == ssl.CERT_REQUIRED and ctx.check_hostname
     assert any("ISRG Root X1" in str(c["subject"]) for c in ctx.get_ca_certs())
+
+
+def test_a_new_key_does_not_show_the_previous_accounts_allowance(monkeypatch):
+    from backend import server
+    from backend.models import SettingsModel
+    saved = {"nexus_api_key": "first"}
+    monkeypatch.setattr(server.cfg, "load", lambda: dict(saved))
+    monkeypatch.setattr(server.cfg, "save", saved.update)
+    monkeypatch.setattr(nexus, "_limits", {"daily_remaining": "3"})
+    server.set_settings(SettingsModel(nexus_api_key="first", language="de"))
+    assert nexus.rate_limits() == {"daily_remaining": 3}
+    server.set_settings(SettingsModel(nexus_api_key="second"))
+    assert nexus.rate_limits() == {}
+
+
+def test_a_busy_nexus_leaves_the_saved_key_alone(monkeypatch):
+    from backend import server
+    monkeypatch.setattr(server.cfg, "load", lambda: {"nexus_api_key": "KEY"})
+    monkeypatch.setattr(server.cfg, "save", lambda c: pytest.fail("must not change settings"))
+
+    def busy(*a, **k):
+        raise urllib.error.HTTPError("u", 429, "Too Many Requests", {}, None)
+    monkeypatch.setattr(nexus.nexus_http, "open_approved", busy)
+    assert server.nexus_validate()["error"] == "rate_limited"
+    assert server._nexus_key_set()

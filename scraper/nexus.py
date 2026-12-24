@@ -123,6 +123,12 @@ def rate_limits() -> dict:
     return snap
 
 
+def forget_rate_limits() -> None:
+    """Drop the known allowance, which belongs to the account whose key was used."""
+    with _limits_lock:
+        _limits.clear()
+
+
 def _rate_limited_error() -> NexusRateLimited:
     """The error for a 429, naming the window that ran out when Nexus said so."""
     lim = rate_limits()
