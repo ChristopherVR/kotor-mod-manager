@@ -2,14 +2,15 @@
 
 import json
 import os
+import secrets
 from pathlib import Path
 import socket
 import subprocess
 import sys
 import tempfile
 import time
-from urllib.error import URLError
-from urllib.request import urlopen
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 
 def main() -> None:
@@ -22,6 +23,11 @@ def main() -> None:
         # Isolate config and credentials from a developer's real installation.
         env["USERPROFILE"] = temp
         env["HOME"] = temp
+        token = env["KMI_API_TOKEN"] = secrets.token_urlsafe(32)
+
+        def get(path: str, headers: dict):
+            return urlopen(Request(f"http://127.0.0.1:{port}{path}", headers=headers), timeout=2)
+
         # On Windows the bootloader's child can still hold stdout when the
         # profile is removed. Let the OS delete the log on the last close.
         with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as log:
@@ -35,11 +41,17 @@ def main() -> None:
                     if process.poll() is not None:
                         raise RuntimeError(f"Packaged backend exited with {process.returncode}")
                     try:
-                        with urlopen(f"http://127.0.0.1:{port}/api/status", timeout=2) as response:
+                        with get("/api/status", {"X-KMI-Token": token}) as response:
                             status = json.load(response)
                         assert status.get("version"), status
-                        with urlopen(f"http://127.0.0.1:{port}/api/builds", timeout=2) as response:
+                        with get("/api/builds", {"X-KMI-Token": token}) as response:
                             assert json.load(response).get("builds")
+                        try:
+                            get("/api/status", {}).close()
+                        except HTTPError as error:
+                            assert error.code == 401, error
+                        else:
+                            raise RuntimeError("Backend answered without the access token")
                         print(f"Packaged backend OK (v{status['version']})")
                         return
                     except URLError:

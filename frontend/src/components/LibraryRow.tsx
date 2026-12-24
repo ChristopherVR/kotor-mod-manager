@@ -3,6 +3,7 @@ import { AlertTriangle, Copy, Trash2 } from "lucide-react";
 import { api, type LibraryMod } from "@/lib/api";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
+import { useBackendImage } from "@/lib/useBackendImage";
 import { cn } from "@/lib/utils";
 import { useT } from "@/lib/i18n";
 
@@ -51,6 +52,7 @@ function Thumbnail({ mod }: { mod: LibraryMod }) {
   const key = thumbKey(mod);
   const ref = useRef<HTMLDivElement>(null);
   const [url, setUrl] = useState<string | null>(() => (key ? thumbCache.get(key) ?? null : null));
+  const { src } = useBackendImage(url);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -63,10 +65,9 @@ function Thumbnail({ mod }: { mod: LibraryMod }) {
       io.disconnect();
       api.modInfo(mod.source_ref, mod.source_slug, mod.game)
         .then((r) => {
-          const first = r.images?.[0];
-          const proxied = first ? api.imageProxy(first) : null;
-          thumbCache.set(key, proxied);
-          if (alive) setUrl(proxied);
+          const first = r.images?.[0] ?? null;
+          thumbCache.set(key, first);
+          if (alive) setUrl(first);
         })
         .catch(() => { thumbCache.set(key, null); });
     }, { rootMargin: "200px" });
@@ -79,11 +80,10 @@ function Thumbnail({ mod }: { mod: LibraryMod }) {
       ref={ref}
       className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded"
     >
-      {url && !failed && (
+      {src && !failed && (
         <img
-          src={url}
+          src={src}
           alt=""
-          loading="lazy"
           onError={() => setFailed(true)}
           className="size-full object-cover"
         />
