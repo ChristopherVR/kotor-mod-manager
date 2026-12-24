@@ -234,7 +234,9 @@ export const api = {
       body: JSON.stringify({ username, password, save }),
     }),
   logout: () => req<{ ok: boolean }>("/api/logout", { method: "POST" }),
-  nexusValidate: () => req<NexusValidation>("/api/nexus/validate"),
+  /** refresh asks Nexus again instead of using the account already known. */
+  nexusValidate: (refresh = false) =>
+    req<NexusValidation>(`/api/nexus/validate${refresh ? "?refresh=true" : ""}`),
   getSettings: () => req<Settings>("/api/settings"),
   extractorStatus: () => req<{ seven_zip_path: string | null }>("/api/extractor/status"),
   setSettings: (s: Settings) =>

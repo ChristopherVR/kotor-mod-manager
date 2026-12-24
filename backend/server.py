@@ -790,12 +790,31 @@ def nexus_nxm(req: NxmRequest) -> dict:
     return {"ok": True}
 
 
+# The account of the last key Nexus accepted: key, name, is_premium.
+_nexus_account: dict = {}
+
+
 @app.get("/api/nexus/validate")
-def nexus_validate() -> dict:
-    """Validate the configured Nexus API key (for the Settings UI)."""
+def nexus_validate(refresh: bool = False) -> dict:
+    """The account behind the saved Nexus API key (Settings UI).
+
+    Once Nexus has accepted a key, the answer comes from memory, so opening
+    Settings does not ask again. refresh: check with Nexus now (after a save)."""
+    global _nexus_account
     from scraper import nexus
-    key = cfg.load().get("nexus_api_key", "")
-    return nexus.validate(key)
+    key = nexus.clean_key(cfg.load().get("nexus_api_key", ""))
+    known = _nexus_account if key and _nexus_account.get("key") == key else None
+    if refresh or not known:
+        result = nexus.validate(key)
+        if result["ok"]:
+            known = {"key": key, "name": result["name"], "is_premium": result["is_premium"]}
+            _nexus_account = known
+        elif result["error"] == "rejected" or not known:
+            _nexus_account = {}
+            return result
+        # Otherwise Nexus was only too busy to confirm a key it accepted before.
+    return {"ok": True, "name": known["name"], "is_premium": known["is_premium"],
+            "limits": nexus.rate_limits()}
 
 
 def _image_cache_dir() -> Path:
