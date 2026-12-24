@@ -123,6 +123,7 @@ def clean(monkeypatch, rsa_key):
     oauth._pending.clear()
     oauth._flow.clear()
     oauth._flow["status"] = "idle"
+    oauth._clear_backoff()
     oauth.set_port(8756)
     return ring
 
@@ -427,6 +428,124 @@ def test_refresh_network_error_keeps_the_sign_in(monkeypatch, rsa_key):
     with pytest.raises(oauth.NexusOAuthError):
         oauth.access_token()
     assert oauth.signed_in()
+
+
+def _answer_with(monkeypatch, code, body=b"", headers=None):
+    asked = []
+
+    def refuse(url, fields, timeout=20):
+        asked.append(fields)
+        raise urllib.error.HTTPError(url, code, "x", headers or {}, io.BytesIO(body))
+    monkeypatch.setattr(oauth, "_post_form", refuse)
+    return asked
+
+
+@pytest.mark.parametrize("code, body", [
+    (429, b""), (429, b'{"error":"invalid_grant"}'), (408, b""), (403, b"<html>blocked</html>"),
+    (500, b""), (503, b""), (400, b'{"error":"temporarily_unavailable"}'),
+    (401, b'{"error":"invalid_client"}'),
+])
+def test_temporary_errors_keep_the_sign_in(monkeypatch, rsa_key, clean, code, body):
+    _sign_in(monkeypatch, rsa_key)
+    stored = dict(clean.store)
+    oauth._cache["expires_at"] = time.time() - 10
+    _answer_with(monkeypatch, code, body)
+    with pytest.raises(oauth.NexusOAuthUnavailable):
+        oauth.access_token()
+    assert oauth.signed_in() and oauth._cache["refresh_token"] == "rt-1"
+    assert clean.store == stored
+
+
+@pytest.mark.parametrize("code, body", [(400, b'{"error":"invalid_grant"}'), (400, b""), (401, b"{}")])
+def test_a_revoked_grant_signs_out(monkeypatch, rsa_key, code, body):
+    _sign_in(monkeypatch, rsa_key)
+    oauth._cache["expires_at"] = time.time() - 10
+    _answer_with(monkeypatch, code, body)
+    with pytest.raises(oauth.NexusOAuthError, match="expired"):
+        oauth.access_token()
+    assert not oauth.signed_in()
+
+
+def test_a_rate_limit_is_waited_out(monkeypatch, rsa_key):
+    _sign_in(monkeypatch, rsa_key)
+    oauth._cache["expires_at"] = time.time() - 10
+    asked = _answer_with(monkeypatch, 429, headers={"Retry-After": "120"})
+    for _ in range(3):
+        with pytest.raises(oauth.NexusOAuthUnavailable):
+            oauth.access_token()
+    assert len(asked) == 1
+    assert 100 < oauth._backoff["until"] - time.time() <= 120
+    # Once the wait is over it works again, without signing in again.
+    oauth._backoff["until"] = time.time() - 1
+    new = sign_jwt(claims_for(), rsa_key)
+    monkeypatch.setattr(oauth, "_post_form", lambda *a, **k: {"access_token": new, "expires_in": 21600})
+    assert oauth.access_token() == new and not oauth._backoff
+
+
+def test_a_token_in_its_last_minute_is_used_when_nexus_is_busy(monkeypatch, rsa_key):
+    _, _, token = _sign_in(monkeypatch, rsa_key)
+    oauth._cache["expires_at"] = time.time() + 30
+    asked = _answer_with(monkeypatch, 429)
+    assert oauth.access_token() == token == oauth.access_token()
+    assert len(asked) == 1
+
+
+def test_a_rate_limited_refresh_reads_as_a_rate_limit_not_a_bad_sign_in(monkeypatch, rsa_key):
+    _sign_in(monkeypatch, rsa_key)
+    _answer_with(monkeypatch, 429)
+
+    def unauthorized(req, timeout=10):
+        raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {}, None)
+    monkeypatch.setattr(nexus.nexus_http, "open_approved", unauthorized)
+    with pytest.raises(nexus.NexusRateLimited, match="too many requests"):
+        nexus.list_files("KOTOR1", 1, nexus.OAUTH)
+    assert nexus.validate(nexus.OAUTH)["error"] == "rate_limited"
+    assert oauth.signed_in()
+
+
+def test_an_api_rate_limit_keeps_the_sign_in(monkeypatch, rsa_key):
+    _sign_in(monkeypatch, rsa_key)
+
+    def busy(req, timeout=10):
+        raise urllib.error.HTTPError(req.full_url, 429, "Too Many", {}, None)
+    monkeypatch.setattr(nexus.nexus_http, "open_approved", busy)
+    assert nexus.validate(nexus.OAUTH)["error"] == "rate_limited"
+    assert oauth.signed_in()
+
+
+def _switch_account(monkeypatch, rsa_key):
+    """Sign in as someone else, with a reply that has no refresh token."""
+    token = sign_jwt({**claims_for(name="Second"), "sub": "999",
+                      "user": {"id": 999, "username": "Second", "membership_roles": []}}, rsa_key)
+    monkeypatch.setattr(oauth, "_post_form",
+                        lambda *a, **k: {"access_token": token, "expires_in": 21600})
+    oauth.complete("code", _query(oauth.begin())["state"])
+    return token
+
+
+def test_a_new_sign_in_takes_nothing_from_the_previous_account(monkeypatch, rsa_key, clean):
+    _sign_in(monkeypatch, rsa_key, roles=("member", "premium"))
+    _switch_account(monkeypatch, rsa_key)
+    assert oauth.account() == {"signed_in": True, "name": "Second", "is_premium": False}
+    assert oauth._cache["refresh_token"] == "" and oauth._cache["user_id"] == 999
+    assert not any("rt-1" in v for v in clean.store.values())
+    # When it runs out, the first account's token is not used to renew it.
+    oauth._cache["expires_at"] = time.time() - 10
+    monkeypatch.setattr(oauth, "_post_form", lambda *a, **k: pytest.fail("must not refresh"))
+    with pytest.raises(oauth.NexusOAuthError, match="expired"):
+        oauth.access_token()
+
+
+def test_a_failed_save_does_not_bring_the_previous_account_back(monkeypatch, rsa_key, clean):
+    _sign_in(monkeypatch, rsa_key)
+
+    def broken(*a):
+        raise OSError("keyring is locked")
+    monkeypatch.setattr(clean, "set_password", broken)
+    _switch_account(monkeypatch, rsa_key)
+    monkeypatch.setattr(oauth, "_loaded", False)   # the app is restarted
+    monkeypatch.setattr(oauth, "_cache", None)
+    assert not oauth.signed_in()
 
 
 def test_sign_out_revokes_and_forgets(monkeypatch, rsa_key, clean):

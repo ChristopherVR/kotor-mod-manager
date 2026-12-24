@@ -130,6 +130,11 @@ def _rate_limited_error() -> NexusRateLimited:
 GAME_DOMAIN = {"KOTOR1": "kotor", "KOTOR2": "kotor2"}
 
 
+def _unavailable(e) -> NexusDownloadError:
+    """A sign-in that could not be renewed for now, as this module's own error."""
+    return (NexusRateLimited if e.rate_limited else NexusDownloadError)(str(e))
+
+
 class OAuthCredential:
     """The player's "Sign in with Nexus Mods" sign-in, passed to the API
     functions below as `auth`.
@@ -145,15 +150,20 @@ class OAuthCredential:
         from scraper import nexus_oauth
         try:
             return {"Authorization": f"Bearer {nexus_oauth.access_token()}"}
+        except nexus_oauth.NexusOAuthUnavailable as e:
+            raise _unavailable(e) from e
         except nexus_oauth.NexusOAuthError as e:
             raise NexusAuthError(str(e)) from e
 
     def renew(self) -> bool:
-        """Force a token refresh after a 401. False if that is not possible."""
+        """Force a token refresh after a 401. False if the sign-in is no longer
+        good; raises if Nexus is only too busy to say."""
         from scraper import nexus_oauth
         try:
             nexus_oauth.refresh(force=True)
             return True
+        except nexus_oauth.NexusOAuthUnavailable as e:
+            raise _unavailable(e) from e
         except nexus_oauth.NexusOAuthError:
             return False
 
@@ -209,6 +219,8 @@ def _failure_reason(e: Exception) -> str:
     """Why a key check failed, as a code the app has a message for."""
     if isinstance(e, NexusRateLimited):
         return "rate_limited"
+    if isinstance(e, NexusAuthError):
+        return "rejected"
     if isinstance(e, urllib.error.HTTPError):
         return "rejected" if e.code == 401 else "nexus_unavailable"
     cause = e.reason if isinstance(e, urllib.error.URLError) else e

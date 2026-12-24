@@ -14,10 +14,11 @@ document (https://users.nexusmods.com/.well-known/openid-configuration):
 3. `complete()` checks the state, swaps the code (with the verifier) for tokens
    at the token endpoint, and verifies the access token's RS256 signature
    against the Nexus public key before trusting anything in it.
-4. API calls (v1 and v2) send `Authorization: Bearer <access token>`.
-   `access_token()` checks the expiry first and uses the refresh token when it
-   has run out. A 4xx on refresh means the player revoked access, so the
-   sign-in is forgotten and the player is asked to sign in again.
+4. API calls send `Authorization: Bearer <access token>`. `access_token()` checks
+   the expiry first and uses the refresh token when it has run out. If Nexus says
+   that grant is no longer valid, the player revoked access, so the sign-in is
+   forgotten and the player is asked to sign in again. A rate limit (HTTP 429),
+   an outage or a lost connection leaves the sign-in alone.
 
 This is a public client: there is no client secret, PKCE protects the code. The
 client ID is issued by Nexus Mods support and goes in `CLIENT_ID` below. Until it
@@ -102,8 +103,23 @@ class NexusOAuthError(Exception):
     """Signing in, refreshing or using the Nexus sign-in failed."""
 
 
+class NexusOAuthUnavailable(NexusOAuthError):
+    """Nexus could not be asked right now (rate limit, outage, no connection).
+    Says nothing about the sign-in itself, which stays as it is."""
+
+    def __init__(self, message: str, rate_limited: bool = False, retry_after: float = 0):
+        super().__init__(message)
+        self.rate_limited = rate_limited
+        self.retry_after = retry_after
+
+
 class _TokenRejected(NexusOAuthError):
-    """The token endpoint answered 4xx: the grant is expired, revoked or wrong."""
+    """Nexus said the grant is expired, revoked or wrong."""
+
+
+# OAuth error codes that are about the grant itself (RFC 6749 5.2). Others, such as
+# invalid_client or temporarily_unavailable, do not mean the player lost access.
+_GRANT_ERRORS = {"invalid_grant", "access_denied"}
 
 
 # ---------------------------------------------------------------------------
@@ -400,7 +416,7 @@ def complete(code: str, state: str, error: str = "") -> dict:
             "code": code,
             "code_verifier": pending["verifier"],
         })
-        account = _account_from(tokens, _load())
+        account = _account_from(tokens)
     except NexusOAuthError as e:
         _fail(state, str(e))
         raise
@@ -410,6 +426,7 @@ def complete(code: str, state: str, error: str = "") -> dict:
         current = _is_current(state)
         if current and not _expired(_pending):
             _save(account)
+            _clear_backoff()
             _pending.clear()
             _flow.clear()
             _flow.update(status="done", name=account.get("name", ""))
@@ -435,28 +452,44 @@ def _post_form(url: str, fields: dict, timeout: int = 20) -> dict:
     return json.loads(raw) if raw.strip() else {}
 
 
+def _token_error(e: urllib.error.HTTPError) -> NexusOAuthError:
+    """Tell a refused grant apart from Nexus being busy or unavailable."""
+    detail = ""
+    try:
+        detail = str(json.loads(e.read().decode("utf-8")).get("error") or "")
+    except Exception:
+        pass
+    if e.code == 429:
+        try:
+            wait = float(e.headers.get("Retry-After") or 0)
+        except (AttributeError, ValueError):
+            wait = 0
+        return NexusOAuthUnavailable(
+            "Nexus Mods is getting too many requests right now. "
+            "Try again in a few minutes.", rate_limited=True, retry_after=wait)
+    if detail in _GRANT_ERRORS or (e.code in (400, 401) and not detail):
+        return _TokenRejected(f"Nexus Mods refused the sign-in ({detail or f'HTTP {e.code}'}).")
+    return NexusOAuthUnavailable(
+        f"Nexus Mods could not handle the sign-in right now ({detail or f'HTTP {e.code}'}).")
+
+
 def _token_request(fields: dict) -> dict:
     try:
         data = _post_form(TOKEN_URL, fields)
     except urllib.error.HTTPError as e:
-        detail = ""
-        try:
-            detail = json.loads(e.read().decode("utf-8")).get("error", "")
-        except Exception:
-            pass
-        msg = f"Nexus Mods refused the sign-in ({detail or f'HTTP {e.code}'})."
-        if 400 <= e.code < 500:
-            raise _TokenRejected(msg) from e
-        raise NexusOAuthError(msg) from e
+        raise _token_error(e) from e
     except (urllib.error.URLError, OSError, ValueError) as e:
-        raise NexusOAuthError(f"Could not reach Nexus Mods to sign in ({e}).") from e
+        raise NexusOAuthUnavailable(f"Could not reach Nexus Mods to sign in ({e}).") from e
     if not data.get("access_token"):
         raise NexusOAuthError("Nexus Mods sent no access token.")
     return data
 
 
 def _account_from(tokens: dict, previous: Optional[dict] = None) -> dict:
-    """What to keep from a token response, after verifying the access token."""
+    """What to keep from a token response, after verifying the access token.
+
+    previous: the same sign-in before a refresh. Never pass it for a new sign-in,
+    which may be another account and must not take over anything from the last one."""
     claims = verify_jwt(tokens["access_token"])
     user = claims.get("user") if isinstance(claims.get("user"), dict) else {}
     roles = user.get("membership_roles") or []
@@ -501,7 +534,12 @@ def _save(data: Optional[dict]) -> None:
             keyring.set_password(SERVICE_NAME, _CHUNK_ENTRY.format(i), c)
         keyring.set_password(SERVICE_NAME, _CHUNK_COUNT_ENTRY, str(len(chunks)))
     except Exception:
-        # No usable keyring: the sign-in lasts until the app closes.
+        # No usable keyring: the sign-in lasts until the app closes. Drop what an
+        # earlier one stored, or that account would be back at the next launch.
+        try:
+            keyring.delete_password(SERVICE_NAME, _CHUNK_COUNT_ENTRY)
+        except Exception:
+            pass
         return
     for i in range(len(chunks), old):
         try:
@@ -551,6 +589,16 @@ def account() -> dict:
             "is_premium": bool(data.get("is_premium"))}
 
 
+# After a refresh that Nexus was too busy for, wait before asking again.
+_DEFAULT_BACKOFF = 30
+_MAX_BACKOFF = 3600
+_backoff: dict = {}    # until, error
+
+
+def _clear_backoff() -> None:
+    _backoff.clear()
+
+
 _EXPIRED = "Your Nexus Mods sign-in has expired. Sign in again in Settings."
 
 
@@ -560,8 +608,15 @@ def refresh(force: bool = False) -> None:
         data = _load()
         if not data:
             raise NexusOAuthError("Not signed in to Nexus Mods.")
-        if not force and data.get("expires_at", 0) - _REFRESH_MARGIN > time.time():
+        now = time.time()
+        if not force and data.get("expires_at", 0) - _REFRESH_MARGIN > now:
             return
+        # The last minute of a token still works, so a busy Nexus is no problem yet.
+        usable = not force and data.get("expires_at", 0) > now
+        if _backoff and 0 < _backoff["until"] - now <= _MAX_BACKOFF:
+            if usable:
+                return
+            raise _backoff["error"]
         if not data.get("refresh_token"):
             _save(None)
             raise NexusOAuthError(_EXPIRED)
@@ -572,9 +627,17 @@ def refresh(force: bool = False) -> None:
                 "refresh_token": data["refresh_token"],
             })
         except _TokenRejected as e:
-            # The guide: a 4xx here means access was revoked; treat as signed out.
+            # Access was revoked or has run out for good; treat as signed out.
             _save(None)
             raise NexusOAuthError(_EXPIRED) from e
+        except NexusOAuthUnavailable as e:
+            if e.rate_limited:
+                wait = min(max(e.retry_after, _DEFAULT_BACKOFF), _MAX_BACKOFF)
+                _backoff.update(until=now + wait, error=e)
+            if usable:
+                return
+            raise
+        _clear_backoff()
         _save(_account_from(tokens, data))
 
 
@@ -590,6 +653,7 @@ def sign_out() -> None:
     with _lock:
         data = _load()
         _save(None)
+        _clear_backoff()
         _pending.clear()
         _flow.clear()
         _flow["status"] = "idle"
