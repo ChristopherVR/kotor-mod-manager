@@ -22,19 +22,19 @@ from scraper import nexus
 def test_each_failure_has_its_own_reason(monkeypatch, failure, reason):
     def fail(*a, **k):
         raise failure
-    monkeypatch.setattr(nexus.urllib.request, "urlopen", fail)
+    monkeypatch.setattr(nexus.nexus_http, "open_approved", fail)
     assert nexus.validate("token")["error"] == reason
 
 
 def test_not_signed_in_is_not_sent(monkeypatch):
-    monkeypatch.setattr(nexus.urllib.request, "urlopen",
+    monkeypatch.setattr(nexus.nexus_http, "open_approved",
                         lambda *a, **k: pytest.fail("should not contact Nexus"))
     assert nexus.validate(None) == {"ok": False, "error": "not_signed_in"}
 
 
 def test_bundled_certificates_cover_a_computer_without_its_own(monkeypatch):
     monkeypatch.setattr(ssl.SSLContext, "load_default_certs", lambda *a, **k: None)
-    monkeypatch.setattr(nexus, "_ssl_context", None)
-    ctx = nexus._tls()
+    monkeypatch.setattr(nexus.nexus_http, "_ssl_context", None)
+    ctx = nexus.nexus_http.tls()
     assert ctx.verify_mode == ssl.CERT_REQUIRED and ctx.check_hostname
     assert any("ISRG Root X1" in str(c["subject"]) for c in ctx.get_ca_certs())

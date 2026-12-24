@@ -44,6 +44,8 @@ import urllib.parse
 import urllib.request
 from typing import Optional
 
+from scraper import nexus_http
+
 try:
     import keyring
 except ImportError:  # keyring is optional for library use
@@ -247,7 +249,7 @@ def _fetch_jwks() -> list[tuple[int, int]]:
     try:
         req = urllib.request.Request(JWKS_URL, headers={"User-Agent": _UA,
                                                         "Accept": "application/json"})
-        with urllib.request.urlopen(req, timeout=10) as r:
+        with nexus_http.open_approved(req, timeout=10) as r:
             data = json.loads(r.read().decode("utf-8"))
         for jwk in data.get("keys", []):
             if jwk.get("kty") == "RSA" and jwk.get("n") and jwk.get("e"):
@@ -428,7 +430,7 @@ def _post_form(url: str, fields: dict, timeout: int = 20) -> dict:
         "Accept": "application/json",
         "User-Agent": _UA,
     })
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    with nexus_http.open_approved(req, timeout=timeout) as r:
         raw = r.read().decode("utf-8")
     return json.loads(raw) if raw.strip() else {}
 

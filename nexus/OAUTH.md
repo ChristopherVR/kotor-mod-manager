@@ -29,6 +29,7 @@ The port never changes. The desktop app always starts its local backend on
 | Token | POSTs `grant_type=authorization_code`, `redirect_uri`, `scope`, `client_id`, `code` and `code_verifier` to `https://users.nexusmods.com/oauth/token`. |
 | Verify | Checks the access token's RS256 signature against the Nexus public key from the guide and the keys at `/oauth/discovery/keys`, then reads `user.username` and `user.membership_roles` from it. |
 | API calls | Every v1 request sends `Authorization: Bearer <access token>` along with the `Application-Name` and `Application-Version` headers. |
+| Approved addresses | Anything carrying the access token, a sign-in code or a refresh token goes through `scraper/nexus_http.py`. It only sends to the listed `api.nexusmods.com` endpoints the app uses (account check, file list, file details, download link, MD5 lookup, v2 GraphQL) and to `users.nexusmods.com/oauth/token`, `/revoke` and `/discovery/keys`. A redirect to another origin, or off that list, is refused, so the `Authorization` header never follows it. CDN downloads carry no credentials. |
 | Refresh | Before each request, the app checks `expires_in`. Once the token has expired, it swaps the refresh token for a new one. A 4xx response from the token endpoint means the player revoked access, so the app signs them out and asks again. |
 | Sign out | Calls `https://users.nexusmods.com/oauth/revoke` (best effort) and deletes the local copy. |
 | Storage | Tokens stay in the OS keyring (Windows Credential Manager), never in a file and never on a server. |

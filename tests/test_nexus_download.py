@@ -74,9 +74,9 @@ def test_limit_headers_are_read_and_a_429_names_the_window(monkeypatch):
     def boom(*a, **k):
         raise urllib.error.HTTPError("u", 429, "Too Many", hdrs, io.BytesIO())
 
-    monkeypatch.setattr(nexus.urllib.request, "urlopen", boom)
+    monkeypatch.setattr(nexus.nexus_http, "open_approved", boom)
     with pytest.raises(nexus.NexusRateLimited, match="within the hour"):
-        nexus._get_json("https://x", "key")
+        nexus._get_json("https://api.nexusmods.com/v1/users/validate.json", "key")
     assert nexus.rate_limits()["daily_remaining"] == 1800
 
 
