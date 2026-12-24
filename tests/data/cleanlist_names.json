@@ -1,0 +1,2932 @@
+{
+"k1_full": {
+"cleanlist": [
+"HD Astromechs by Dark Hope",
+"HD Protocol Droids by Dark Hope",
+"HD War Droids by Dark Hope",
+"Gammorean Reskin Pack by Quanon",
+"HD Ithorians by Dark Hope",
+"KOTOR 1 Community Patch",
+"HD Cleaning Droids by Dark Hope",
+"HD Male Clothing by Dark Hope",
+"HD Malak and/or Cinemalak by Dark Hope/PoopaPoppaPalpatine",
+"Detran's Revan by Detran",
+"HD Duros by Dark Hope",
+"Republic Soldier's New Shade by ebmar",
+"Custom Selkath Animation by Alvar007",
+"Sith Soldier Texture Restoration by A Future Pilot",
+"HD Realistic Sand People by Etienne76",
+"Twi'lek Thigh-High Boots by DarthParametric",
+"Bastila's Dark Bodysuit by Revanator",
+"HD Canderous Ordo and/or Quanon's Canderous by Dark Hope/Quanon",
+"HD Carth Onasi by Dark Hope",
+"Quanon's HK-47 by Quanon",
+"Jolee Bindo HD and/or Fen's Jolee by Dark Hope/Fenharel",
+"Juhani Appearance Overhaul by Stormie97",
+"Juhani Real Cathar Head by Miro42",
+"Zaalbar HD by Dark Hope",
+"JC's Republic Soldier Fix by JCarter426",
+"HD Davik by Dark Hope",
+"JC's Mandalorians by JCarter426",
+"JC's Cloaked Jedi Robes by JCarter426",
+"HD Twi'lek Females by Dark Hope"
+],
+"mods": [
+[
+"Amazon Gamess K1 Release Soundsmovies Fix",
+""
+],
+[
+"KOTOR Dialogue Fixes",
+"Salk & Kainzorus Prime"
+],
+[
+"Character Startup Changes",
+"jonathan7, patch by A Future Pilot"
+],
+[
+"Thematic KOTOR Companions",
+"Sniggles & JCarter426"
+],
+[
+"JC's Minor Fixes",
+"JCarter426"
+],
+[
+"Ajunta Pall Unique Appearance",
+"Silveredge9, Patch by A Future Pilot"
+],
+[
+"KOTOR Community Patch",
+"Various Authors; Darth Parametric, JCarter426 & A Future Pilot Collate"
+],
+[
+"Droid Claw Fix",
+"GearHead"
+],
+[
+"K1 Ported Alien VO Replacements",
+"Ashton Scorpius"
+],
+[
+"Ultimate Korriban High Resolution and Patch",
+"ShiningRedHD"
+],
+[
+"Ultimate Kashyyyk High Resolution",
+"ShiningRedHD"
+],
+[
+"Ultimate Tatooine High Resolution",
+"ShiningRedHD"
+],
+[
+"Ultimate Dantooine High Resolution",
+"ShiningRedHD"
+],
+[
+"Ultimate Endar Spire/Star Forge/Yavin Station",
+"ShiningRedHD"
+],
+[
+"Ultimate Manaan High Resolution",
+"ShiningRedHD"
+],
+[
+"Ultimate Taris High Resolution",
+"ShiningRedHD"
+],
+[
+"Ultimate Character Overhaul",
+"ShiningRedHD"
+],
+[
+"Ultimate Unknown World High Resolution",
+"ShiningRedHD"
+],
+[
+"Korriban Sith Art",
+"MessesWithWolves"
+],
+[
+"Deadeye Duncan on Manaan",
+"Seamhainn"
+],
+[
+"Consistent Conditioning Icons",
+"Sdub"
+],
+[
+"HD Pazaak Cards",
+"CarthOnasty"
+],
+[
+"HD PC Portraits",
+"ndix UR"
+],
+[
+"PMHA05 HD",
+"Dark Hope"
+],
+[
+"PMHA02 HD",
+"Dark Hope"
+],
+[
+"PMHA01 HD",
+"Dark Hope"
+],
+[
+"PFHC05 HD",
+"Dark Hope"
+],
+[
+"PFHB02 Dark Side Transition Eye Fix",
+"Darth Parametric"
+],
+[
+"High-Poly Grenades",
+"MadDerp"
+],
+[
+"HD Gizka",
+"Emperor Turnip"
+],
+[
+"Gammorean Reskin Pack",
+"Quanon"
+],
+[
+"War Droid Mk 1 HD",
+"Dark Hope"
+],
+[
+"AstromechHD",
+"Dark Hope"
+],
+[
+"HD Realistic Jawas",
+"Etienne76"
+],
+[
+"HD Realistic Sand People",
+"Etienne76"
+],
+[
+"Better Twi'lek Heads",
+"Ashton Scorpius"
+],
+[
+"Thigh-High Boots for Twi'lek",
+"DarthParametric"
+],
+[
+"HD Twi'lek Females",
+"Dark Hope"
+],
+[
+"Shaleena/Lashowe Mouth Adjustment",
+"Ashton Scorpius"
+],
+[
+"Calo Nord Recolor",
+"Watcher07"
+],
+[
+"HD Darth Malak",
+"Dark Hope"
+],
+[
+"CineMalak - HD Darth Malak",
+"PoopaPoppaPalpatine"
+],
+[
+"Detran's Darth Revan",
+"Detran"
+],
+[
+"Darth Bandon HD",
+"Dark Hope"
+],
+[
+"HD Vrook",
+"Dark Hope, edited by Publicola"
+],
+[
+"Random HD UI Elements",
+"Sdub"
+],
+[
+"HD NPC Portraits",
+"ndix UR"
+],
+[
+"NPC Clothing M",
+"Dark Hope"
+],
+[
+"Juhani Appearance Overhaul",
+"Stormie97, Patch by JCarter"
+],
+[
+"Juhani Real Cathar Head",
+"Miro42"
+],
+[
+"Korriban: Back in Black",
+"JCarter426"
+],
+[
+"Cloaked Jedi Robes",
+"JCarter426"
+],
+[
+"JC's Jedi Tailor",
+"JCarter426"
+],
+[
+"Robes with Shadows for K1 (JC's Port)",
+"PapaZinos"
+],
+[
+"Qel-Droma Robes Reskin",
+"Effix"
+],
+[
+"Quanon's HK-47",
+"Quanon"
+],
+[
+"PLC_Sign",
+"Dark Hope"
+],
+[
+"Kiosk HD",
+"Dark Hope, patch by Marius Fett"
+],
+[
+"Patch",
+"Dark Hope, patch by Marius Fett"
+],
+[
+"PLC_Desk",
+"Dark Hope"
+],
+[
+"LTS_EscapePod HD",
+"Dark Hope"
+],
+[
+"HD Non-Game Weapons",
+"Dark Hope"
+],
+[
+"K2 Swoops to K1",
+"CaptainSpoque"
+],
+[
+"Stunbaton HD",
+"Dark Hope"
+],
+[
+"Unique Sith Governor",
+"N-DReW25"
+],
+[
+"Ithorians HD",
+"Dark Hope"
+],
+[
+"Duros HD",
+"Dark Hope"
+],
+[
+"Quaren HD",
+"Dark Hope"
+],
+[
+"Davik HD",
+"Dark Hope"
+],
+[
+"Doctors HD",
+"Dark Hope"
+],
+[
+"Kebla Yurt HD",
+"Dark Hope"
+],
+[
+"Deadeye Duncan HD",
+"Dark Hope"
+],
+[
+"N_oldAMH01 HD",
+"Dark Hope"
+],
+[
+"HD Astromech Droids",
+"Dark Hope"
+],
+[
+"Protocol Droids HD",
+"Dark Hope"
+],
+[
+"Davik's Trophies",
+"Thor110"
+],
+[
+"HD Carth Onasi",
+"Dark Hope"
+],
+[
+"HD Canderous Ordo",
+"Dark Hope"
+],
+[
+"Quanon's Canderous Ordo",
+"Quanon"
+],
+[
+"Jolee Bindo HD",
+"Dark Hope"
+],
+[
+"Fen's Jolee",
+"Fenharel"
+],
+[
+"Zaalbar HD",
+"Dark Hope"
+],
+[
+"Sith Uniform Reformation Revised",
+"Heyorange, Sith Holocron, JCarter426"
+],
+[
+"Stylized Portraits by Tinman888",
+"/u/Tinman888"
+],
+[
+"Star Map Revamp",
+"Carth0nasty"
+],
+[
+"Background Ship Improvements",
+"Dark Hope"
+],
+[
+"Kebla Yurt Renovation",
+"N-DReW25"
+],
+[
+"Vurt's K1 Hi-Res Ebon Hawk Retexture",
+"Vurt"
+],
+[
+"Ultimate Ebon Hawk Repairs",
+"PapaZinos"
+],
+[
+"HQ Cockpit Skyboxes",
+"Sithspecter"
+],
+[
+"Yavin Station Hangar",
+"WildKarrde"
+],
+[
+"Ebon Hawk Cockpit Upgrade (LEH_Scre01)",
+"Sith Holocron"
+],
+[
+"Ebon Hawk Cockpit Upgrade (LEH_Scre02)",
+"Sith Holocron"
+],
+[
+"Taris Reskin and Patch",
+"Quanon, patch by JCarter426"
+],
+[
+"High Quality Starfields and Nebulas",
+"Kexikus"
+],
+[
+"High Quality Skyboxes II",
+"Kexikus, patch by CaptainSpoque"
+],
+[
+"Patch",
+"Kexikus, patch by CaptainSpoque"
+],
+[
+"Ebon Hawk Transparent Cockpit Windows for K1",
+"WildKarrde"
+],
+[
+"Hi-Res Beam Effects",
+"InSidious"
+],
+[
+"HD Fire and Ice",
+"Cinder Skye"
+],
+[
+"Animated Energy Shields",
+"Dark Hope"
+],
+[
+"Animated Cantina Sign",
+"Sith Holocron"
+],
+[
+"Revamped FX",
+"olegkuz1997"
+],
+[
+"Terminal Texture",
+"Dark Hope"
+],
+[
+"RepTab HD",
+"Dark Hope"
+],
+[
+"Animated Swoop Monitors",
+"ebmar"
+],
+[
+"Loadscreens in Color",
+"Sithspecter"
+],
+[
+"New Lightsaber Blade Models",
+"Crazy34"
+],
+[
+"Darth Malak's Lightsaber",
+"Marius Fett"
+],
+[
+"Blaster Visual Effects",
+"JCarter426"
+],
+[
+"Wookiee Warblade Fix",
+"RedRob"
+],
+[
+"Kill the Czerka Jerk on Kashyyyk",
+"TamerBill"
+],
+[
+"Korriban Academy Workbench",
+"InSidious"
+],
+[
+"Senni Vek Mod",
+"N-DReW25"
+],
+[
+"KOTOR 1 Twi'lek Male NPC Diversity",
+"Leilukin"
+],
+[
+"Ixgil the Bith",
+"Crimson Knight"
+],
+[
+"Hidden Bek Control Room Restoration",
+"N-DReW25"
+],
+[
+"Swoop Bike Upgrades",
+"Salk"
+],
+[
+"Jedi Choice Dialogue Enhancement",
+"Emperor Devon"
+],
+[
+"Juhani Dialogue Restoration",
+"Leilukin"
+],
+[
+"Vision Enhancement",
+"JCarter426"
+],
+[
+"Leviathan Differentiated Dialogue",
+"Revanator"
+],
+[
+"Balanced Pazaak",
+"A Future Pilot"
+],
+[
+"Ebon Hawk Camera Replacement",
+"LDR"
+],
+[
+"Rebalanced Grenades",
+"Timbo"
+],
+[
+"Grenades and Mines HD",
+"Dark Hope"
+],
+[
+"Random Turret Minigame Remover",
+"KittyKitty"
+],
+[
+"Trask Without Tutorials",
+"Leilukin"
+],
+[
+"All Hands on Deck for the Leviathan Prison Break",
+"Darth Parametric"
+],
+[
+"Ain't No Air in Space",
+"JCarter426"
+],
+[
+"Party Conversations on the Ebon Hawk",
+"WildKarrde"
+],
+[
+"JC's Romance Enhancement: Dark Sacrifice",
+"JCarter426"
+],
+[
+"Saber Throw Knockdown Effect",
+"uwadmin12"
+],
+[
+"Sunry Murder Recording Enhancement",
+"FallenGuardian"
+],
+[
+"PC Dialogue with Davik's Slave Change",
+"Leilukin"
+],
+[
+"Taris Rapid Transit",
+"CaptainSpoque"
+],
+[
+"Manaan Fast Travel System",
+"The_Chaser_One"
+],
+[
+"Recruit T3-M4 Early",
+"brents742"
+],
+[
+"Security Spikes for K1",
+"JCarter426"
+],
+[
+"High Quality Blasters",
+"Sithspecter"
+],
+[
+"A Crashed Republic Cruiser on a Nameless World",
+"LDR"
+],
+[
+"Trandoshans Rescaled",
+"DarthParametric"
+],
+[
+"Custom Selkath Animation",
+"Alvar007"
+],
+[
+"Bastila has TSL Battle Meditation",
+"offthegridmorty"
+],
+[
+"Sneak Attack 10 Restoration",
+"N-DReW25"
+],
+[
+"Sentinel Sneak Attack with Multiclassing",
+"darthbdaman"
+],
+[
+"Thematic The One",
+"Sniggles & JCarter426"
+],
+[
+"Sherruk Attacks with Lightsabers",
+"Shem, patch by A Future Pilot & Darth Parametric"
+],
+[
+"Improved Cantina Sitters",
+"Alvar007"
+],
+[
+"Helena Shan Improvement",
+"VarsityPuppet"
+],
+[
+"Bastila's Dark Bodysuit",
+"Revanator"
+],
+[
+"Taris Dueling Arena Adjustment",
+"DarthParametric"
+],
+[
+"Bendak Bounty Non-Darkside Option",
+"Thrak Farelle, edited by A Future Pilot"
+],
+[
+"Kashyyyk Shadowlands Forcefield Rework",
+"DarthParametric"
+],
+[
+"Swoop Platform Model Repair",
+"CaptainSpoque"
+],
+[
+"Engine Lab Bench for Swoop Accelerator",
+"Darth Parametric"
+],
+[
+"Missing Lamps Fix",
+"Ebmar"
+],
+[
+"JC's Czerka: Business Attire",
+"JCarter426, HD Ithorian patch by Sith Holocron"
+],
+[
+"Sith Soldier Texture Restoration",
+"A Future Pilot"
+],
+[
+"Diversified Wounded Republic Soldiers",
+"DarthParametric"
+],
+[
+"Diversified Jedi Captives",
+"DarthParametric"
+],
+[
+"Juhani Romance Enhancement",
+"Kexikus"
+],
+[
+"Dodonna's Transmission",
+"danil-ch"
+],
+[
+"Movie-Style Endgame Holograms",
+"DarthParametric"
+],
+[
+"Movie-Style Holograms for the Twisted Rancor Trio",
+"DarthParametric"
+],
+[
+"Movie-Style Rakatan Holograms",
+"DarthParametric"
+],
+[
+"Dark-Side Ending Cutscene Enhancement",
+"DarthParametric"
+],
+[
+"Elder Droid Unique VO",
+"ebmar"
+],
+[
+"Ajunta Pall's Swords Revamped",
+"Rece"
+],
+[
+"Ajunta Pall's Blade",
+"Ebmar"
+],
+[
+"JC's Mandalorian Armor",
+"JCarter426"
+],
+[
+"Multifire and Autofire and Finesse",
+"darthbdaman"
+],
+[
+"JC's Blaster Adjustment",
+"JCarter426"
+],
+[
+"Gaffi Stick Improvement",
+"Fallen Guardian"
+],
+[
+"Quarterstaff Replacement Pack",
+"DeadMan, ported by N-DReW25"
+],
+[
+"Dantooine Training Lightsabers",
+"Kexikus"
+],
+[
+"Logical Datapads",
+"Sdub"
+],
+[
+"Realistic Visual Effects",
+"Shem"
+],
+[
+"Minor Music Tweaks",
+"Crimson Knight"
+],
+[
+"NPC Alignment Fix",
+"TK-664"
+],
+[
+"Repair Affects Stun Droid",
+"offthegridmorty"
+],
+[
+"Alignment Affects Force Powers",
+"offthegridmorty"
+],
+[
+"Galaxy Map Fix Pack",
+"Kexikus & Sith Holocron"
+],
+[
+"Remove Duplicate TGA/TPC , OR an .sh file for Linux/Mac users",
+"Flachzangen, Malacand for the .sh script"
+],
+[
+"Ultimate Character Overhaul Patches",
+"ShiningRedHD"
+],
+[
+"Republic Soldier Fix",
+"JCarter426"
+],
+[
+"Republic Soldier's New Shade",
+"ebmar"
+],
+[
+"Character Textures & Model Fixes",
+"Redrob41"
+],
+[
+"4GB Patcher",
+"Daniel Pistelli"
+],
+[
+"Turret Cockpit Widescreen",
+"MadDerp"
+],
+[
+"KOTOR High Resolution Menus",
+"ndix UR"
+],
+[
+"HD UI Menu Pack",
+"ndix UR"
+],
+[
+"Workbench Upgrade Screen Camera Tweak",
+"Darth Parametric"
+],
+[
+"Pretty Good! Icons",
+"ajdrenter"
+],
+[
+"HD Robe Icons for JC's Cloaked Jedi Robes",
+"Nehua"
+],
+[
+"Upscaled Computer",
+"Dark Hope"
+],
+[
+"Widescreen Fade Fix",
+"Doiinko"
+],
+[
+"Main Menu Widescreen Fix",
+"DarthParametric"
+],
+[
+"K1 Cutscenes Rescaled",
+"Pops Maellard"
+],
+[
+"KOTOR Remastered Cutscenes",
+"naelavok"
+]
+]
+},
+"k1_spoilerfree": {
+"cleanlist": [
+"HD Astromechs by Dark Hope",
+"HD Protocol Droids by Dark Hope",
+"HD War Droids by Dark Hope",
+"Gammorean Reskin Pack by Quanon",
+"HD Ithorians by Dark Hope",
+"KOTOR 1 Community Patch",
+"HD Cleaning Droids by Dark Hope",
+"HD Male Clothing by Dark Hope",
+"HD Malak and/or Cinemalak by Dark Hope/PoopaPoppaPalpatine",
+"Detran's Revan by Detran",
+"HD Duros by Dark Hope",
+"Republic Soldier's New Shade by ebmar",
+"Custom Selkath Animation by Alvar007",
+"Sith Soldier Texture Restoration by A Future Pilot",
+"HD Realistic Sand People by Etienne76",
+"Twi'lek Thigh-High Boots by DarthParametric",
+"[BDB] by Revanator",
+"HD Canderous Ordo and/or Quanon's Canderous by Dark Hope/Quanon",
+"HD Carth Onasi by Dark Hope",
+"Quanon's HK-47 by Quanon",
+"Jolee Bindo HD and/or Fen's Jolee by Dark Hope/Fenharel",
+"[JAO] by Stormie97",
+"Juhani Real Cathar Head by Miro42",
+"Zaalbar HD by Dark Hope",
+"JC's Republic Soldier Fix by JCarter426",
+"HD Davik by Dark Hope",
+"JC's Mandalorians by JCarter426",
+"JC's Cloaked Jedi Robes by JCarter426",
+"HD Twi'lek Females by Dark Hope"
+],
+"mods": [
+[
+"Amazon Gamess K1 Release Soundsmovies Fix",
+""
+],
+[
+"KOTOR Dialogue Fixes",
+"Salk & Kainzorus Prime"
+],
+[
+"Character Startup Changes",
+"jonathan7, patch by A Future Pilot"
+],
+[
+"Thematic KOTOR Companions",
+"Sniggles & JCarter426"
+],
+[
+"JC's Minor Fixes",
+"JCarter426"
+],
+[
+"Ajunta Pall Unique Appearance",
+"Silveredge9, Patch by A Future Pilot"
+],
+[
+"KOTOR Community Patch",
+"Various Authors; Darth Parametric, JCarter426 & A Future Pilot Collate"
+],
+[
+"Droid Claw Fix",
+"GearHead"
+],
+[
+"K1 Ported Alien VO Replacements",
+"Ashton Scorpius"
+],
+[
+"Ultimate Korriban High Resolution and Patch",
+"ShiningRedHD"
+],
+[
+"Ultimate Kashyyyk High Resolution",
+"ShiningRedHD"
+],
+[
+"Ultimate Tatooine High Resolution",
+"ShiningRedHD"
+],
+[
+"Ultimate Dantooine High Resolution",
+"ShiningRedHD"
+],
+[
+"Ultimate Endar Spire Plus",
+"ShiningRedHD"
+],
+[
+"Ultimate Manaan High Resolution",
+"ShiningRedHD"
+],
+[
+"Ultimate Taris High Resolution",
+"ShiningRedHD"
+],
+[
+"Ultimate Character Overhaul",
+"ShiningRedHD"
+],
+[
+"Ultimate Unknown World High Resolution",
+"ShiningRedHD"
+],
+[
+"Korriban Sith Art",
+"MessesWithWolves"
+],
+[
+"Deadeye Duncan on Manaan",
+"Seamhainn"
+],
+[
+"Consistent Conditioning Icons",
+"Sdub"
+],
+[
+"HD Pazaak Cards",
+"CarthOnasty"
+],
+[
+"HD PC Portraits",
+"ndix UR"
+],
+[
+"PMHA05 HD",
+"Dark Hope"
+],
+[
+"PMHA02 HD",
+"Dark Hope"
+],
+[
+"PMHA01 HD",
+"Dark Hope"
+],
+[
+"PFHC05 HD",
+"Dark Hope"
+],
+[
+"PFHB02 Dark Side Transition Eye Fix",
+"Darth Parametric"
+],
+[
+"High-Poly Grenades",
+"MadDerp"
+],
+[
+"HD Gizka",
+"Emperor Turnip"
+],
+[
+"Gammorean Reskin Pack",
+"Quanon"
+],
+[
+"War Droid Mk 1 HD",
+"Dark Hope"
+],
+[
+"AstromechHD",
+"Dark Hope"
+],
+[
+"HD Realistic Jawas",
+"Etienne76"
+],
+[
+"HD Realistic Sand People",
+"Etienne76"
+],
+[
+"Better Twi'lek Heads",
+"Ashton Scorpius"
+],
+[
+"Thigh-High Boots for Twi'lek",
+"DarthParametric"
+],
+[
+"HD Twi'lek Females",
+"Dark Hope"
+],
+[
+"Shaleena/Lashowe Mouth Adjustment",
+"Ashton Scorpius"
+],
+[
+"Calo Nord Recolor",
+"Watcher07"
+],
+[
+"HD Darth Malak",
+"Dark Hope"
+],
+[
+"CineMalak - HD Darth Malak",
+"PoopaPoppaPalpatine"
+],
+[
+"Detran's Darth Revan",
+"Detran"
+],
+[
+"Darth Bandon HD",
+"Dark Hope"
+],
+[
+"HD Vrook",
+"Dark Hope, edited by Publicola"
+],
+[
+"Random HD UI Elements",
+"Sdub"
+],
+[
+"HD NPC Portraits",
+"ndix UR"
+],
+[
+"NPC Clothing M",
+"Dark Hope"
+],
+[
+"JAO and Patch",
+"Stormie97, Patch by JCarter"
+],
+[
+"Juhani Real Cathar Head",
+"Miro42"
+],
+[
+"Korriban: Back in Black",
+"JCarter426"
+],
+[
+"Cloaked Jedi Robes",
+"JCarter426"
+],
+[
+"JC's Jedi Tailor",
+"JCarter426"
+],
+[
+"Robes with Shadows for K1 (JC's Port)",
+"PapaZinos"
+],
+[
+"Qel-Droma Robes Reskin",
+"Effix"
+],
+[
+"Quanon's HK-47",
+"Quanon"
+],
+[
+"PLC_Sign",
+"Dark Hope"
+],
+[
+"Kiosk HD",
+"Dark Hope, patch by Marius Fett"
+],
+[
+"Patch",
+"Dark Hope, patch by Marius Fett"
+],
+[
+"PLC_Desk",
+"Dark Hope"
+],
+[
+"LTS_EscapePod HD",
+"Dark Hope"
+],
+[
+"HD Non-Game Weapons",
+"Dark Hope"
+],
+[
+"K2 Swoops to K1",
+"CaptainSpoque"
+],
+[
+"Stunbaton HD",
+"Dark Hope"
+],
+[
+"Unique Sith Governor",
+"N-DReW25"
+],
+[
+"Ithorians HD",
+"Dark Hope"
+],
+[
+"Duros HD",
+"Dark Hope"
+],
+[
+"Quaren HD",
+"Dark Hope"
+],
+[
+"Davik HD",
+"Dark Hope"
+],
+[
+"Doctors HD",
+"Dark Hope"
+],
+[
+"Kebla Yurt HD",
+"Dark Hope"
+],
+[
+"Deadeye Duncan HD",
+"Dark Hope"
+],
+[
+"N_oldAMH01 HD",
+"Dark Hope"
+],
+[
+"HD Astromech Droids",
+"Dark Hope"
+],
+[
+"Protocol Droids HD",
+"Dark Hope"
+],
+[
+"Davik's Trophies",
+"Thor110"
+],
+[
+"HD Carth Onasi",
+"Dark Hope"
+],
+[
+"HD Canderous Ordo",
+"Dark Hope"
+],
+[
+"Quanon's Canderous Ordo",
+"Quanon"
+],
+[
+"Jolee Bindo HD",
+"Dark Hope"
+],
+[
+"Fen's Jolee",
+"Fenharel"
+],
+[
+"Zaalbar HD",
+"Dark Hope"
+],
+[
+"Sith Uniform Reformation Revised",
+"Heyorange, Sith Holocron, JCarter426"
+],
+[
+"Star Map Revamp",
+"Carth0nasty"
+],
+[
+"Background Ship Improvements",
+"Dark Hope"
+],
+[
+"Kebla Yurt Renovation",
+"N-DReW25"
+],
+[
+"Vurt's K1 Hi-Res Ebon Hawk Retexture",
+"Vurt"
+],
+[
+"Ultimate Ebon Hawk Repairs",
+"PapaZinos"
+],
+[
+"HQ Cockpit Skyboxes",
+"Sithspecter"
+],
+[
+"Yavin Station Hangar",
+"WildKarrde"
+],
+[
+"Ebon Hawk Cockpit Upgrade (LEH_Scre01)",
+"Sith Holocron"
+],
+[
+"Ebon Hawk Cockpit Upgrade (LEH_Scre02)",
+"Sith Holocron"
+],
+[
+"Taris Reskin and Patch",
+"Quanon, patch by JCarter426"
+],
+[
+"High Quality Starfields and Nebulas",
+"Kexikus"
+],
+[
+"High Quality Skyboxes II",
+"Kexikus, patch by CaptainSpoque"
+],
+[
+"Patch",
+"Kexikus, patch by CaptainSpoque"
+],
+[
+"Ebon Hawk Transparent Cockpit Windows for K1",
+"WildKarrde"
+],
+[
+"Hi-Res Beam Effects",
+"InSidious"
+],
+[
+"HD Fire and Ice",
+"Cinder Skye"
+],
+[
+"Animated Energy Shields",
+"Dark Hope"
+],
+[
+"Animated Cantina Sign",
+"Sith Holocron"
+],
+[
+"Revamped FX",
+"olegkuz1997"
+],
+[
+"Terminal Texture",
+"Dark Hope"
+],
+[
+"RepTab HD",
+"Dark Hope"
+],
+[
+"Animated Swoop Monitors",
+"ebmar"
+],
+[
+"Loadscreens in Color",
+"Sithspecter"
+],
+[
+"New Lightsaber Blade Models",
+"Crazy34"
+],
+[
+"Darth Malak's Lightsaber",
+"Marius Fett"
+],
+[
+"Blaster Visual Effects",
+"JCarter426"
+],
+[
+"Wookiee Warblade Fix",
+"RedRob"
+],
+[
+"Kill the Czerka Jerk on Kashyyyk",
+"TamerBill"
+],
+[
+"Korriban Academy Workbench",
+"InSidious"
+],
+[
+"Senni Vek Restoration",
+"N-DReW25"
+],
+[
+"KOTOR 1 Twi'lek Male NPC Diversity",
+"Leilukin"
+],
+[
+"Ixgil the Bith",
+"Crimson Knight"
+],
+[
+"Hidden Bek Control Room Restoration",
+"N-DReW25"
+],
+[
+"Swoop Bike Upgrades",
+"Salk"
+],
+[
+"JCDE",
+"Emperor Devon"
+],
+[
+"J Dialogue Restoration",
+"Leilukin"
+],
+[
+"Vision Enhancement",
+"JCarter426"
+],
+[
+"LDD",
+"Revanator"
+],
+[
+"Balanced Pazaak",
+"A Future Pilot"
+],
+[
+"Ebon Hawk Camera Replacement",
+"LDR"
+],
+[
+"Rebalanced Grenades",
+"Timbo"
+],
+[
+"Grenades and Mines HD",
+"Dark Hope"
+],
+[
+"Ain't No Air in Space",
+"JCarter426"
+],
+[
+"Party Conversations on the Ebon Hawk",
+"WildKarrde"
+],
+[
+"JC's Romance Enhancement: Dark Sacrifice",
+"JCarter426"
+],
+[
+"Saber Throw Knockdown Effect",
+"uwadmin12"
+],
+[
+"Sunry Murder Recording Enhancement",
+"FallenGuardian"
+],
+[
+"PC Dialogue with Davik's Slave Change",
+"Leilukin"
+],
+[
+"Taris Rapid Transit",
+"CaptainSpoque"
+],
+[
+"Manaan Fast Travel System",
+"The_Chaser_One"
+],
+[
+"Security Spikes for K1",
+"JCarter426"
+],
+[
+"High Quality Blasters",
+"Sithspecter"
+],
+[
+"A Crashed Republic Cruiser on a Nameless World",
+"LDR"
+],
+[
+"Trandoshans Rescaled",
+"DarthParametric"
+],
+[
+"Custom Selkath Animation",
+"Alvar007"
+],
+[
+"Bastila has TSL Battle Meditation",
+"offthegridmorty"
+],
+[
+"Sneak Attack 10 Restoration",
+"N-DReW25"
+],
+[
+"Sentinel Sneak Attack with Multiclassing",
+"darthbdaman"
+],
+[
+"Thematic The One",
+"Sniggles & JCarter426"
+],
+[
+"SAwL and Patch",
+"Shem, patch by A Future Pilot & Darth Parametric"
+],
+[
+"Improved Cantina Sitters",
+"Alvar007"
+],
+[
+"HSI",
+"VarsityPuppet"
+],
+[
+"BDB",
+"Revanator"
+],
+[
+"Taris Dueling Arena Adjustment",
+"DarthParametric"
+],
+[
+"Bendak Bounty Non-Darkside Option",
+"Thrak Farelle"
+],
+[
+"Kashyyyk Shadowlands Forcefield Rework",
+"DarthParametric"
+],
+[
+"Swoop Platform Model Repair",
+"CaptainSpoque"
+],
+[
+"Engine Lab Bench for Swoop Accelerator",
+"Darth Parametric"
+],
+[
+"Missing Lamps Fix",
+"Ebmar"
+],
+[
+"JC's Czerka: Business Attire",
+"JCarter426, HD Ithorian patch by Sith Holocron"
+],
+[
+"Sith Soldier Texture Restoration",
+"A Future Pilot"
+],
+[
+"Diversified Wounded Republic Soldiers",
+"DarthParametric"
+],
+[
+"DJC",
+"DarthParametric"
+],
+[
+"JRE",
+"Kexikus"
+],
+[
+"Dodonna's Transmission",
+"danil-ch"
+],
+[
+"Movie-Style Endgame Holograms",
+"DarthParametric"
+],
+[
+"Movie-Style Holograms for the Twisted Rancor Trio",
+"DarthParametric"
+],
+[
+"Movie-Style Final Planet Holograms",
+"DarthParametric"
+],
+[
+"Droid Unique VO",
+"ebmar"
+],
+[
+"Ajunta Pall's Swords Revamped",
+"Rece"
+],
+[
+"Ajunta Pall's Blade",
+"Ebmar"
+],
+[
+"JC's Mandalorian Armor",
+"JCarter426"
+],
+[
+"Multifire and Autofire and Finesse",
+"darthbdaman"
+],
+[
+"JC's Blaster Adjustment",
+"JCarter426"
+],
+[
+"Gaffi Stick Improvement",
+"Fallen Guardian"
+],
+[
+"Quarterstaff Replacement Pack",
+"DeadMan, ported by N-DReW25"
+],
+[
+"DTL",
+"Kexikus"
+],
+[
+"Logical Datapads",
+"Sdub"
+],
+[
+"Realistic Visual Effects",
+"Shem"
+],
+[
+"Minor Music Tweaks",
+"Crimson Knight"
+],
+[
+"NPC Alignment Fix",
+"TK-664"
+],
+[
+"Repair Affects Stun Droid",
+"offthegridmorty"
+],
+[
+"Alignment Affects Force Powers",
+"offthegridmorty"
+],
+[
+"Galaxy Map Fix Pack and HR Menu Patch (SITUATIONAL!)",
+"Kexikus & Sith Holocron"
+],
+[
+"Remove Duplicate TGA/TPC , OR an .sh file for Linux/Mac users",
+"Flachzangen, Malacand for the .sh script"
+],
+[
+"Ultimate Character Overhaul Patches",
+"ShiningRedHD"
+],
+[
+"Republic Soldier Fix",
+"JCarter426"
+],
+[
+"Republic Soldier's New Shade",
+"ebmar"
+],
+[
+"Character Textures & Model Fixes",
+"Redrob41"
+],
+[
+"4GB Patcher",
+"Daniel Pistelli"
+],
+[
+"Turret Cockpit Widescreen",
+"MadDerp"
+],
+[
+"KOTOR High Resolution Menus",
+"ndix UR"
+],
+[
+"HD UI Menu Pack",
+"ndix UR"
+],
+[
+"Workbench Upgrade Screen Camera Tweak",
+"Darth Parametric"
+],
+[
+"Pretty Good! Icons",
+"ajdrenter"
+],
+[
+"HD Robe Icons for JC's Cloaked Jedi Robes",
+"Nehua"
+],
+[
+"Upscaled Computer",
+"Dark Hope"
+],
+[
+"Widescreen Fade Fix",
+"Doiinko"
+],
+[
+"Main Menu Widescreen Fix",
+"DarthParametric"
+],
+[
+"K1 Cutscenes Rescaled",
+"Pops Maellard"
+],
+[
+"KOTOR Remastered Cutscenes",
+"naelavok"
+]
+]
+},
+"k2_full": {
+"cleanlist": [
+"The \"Saedhe's Head\" module of the TSLRCM Tweak Pack",
+"HQ Blasters by Sithspecter",
+"Refurbished Astromech Droids by Dark Hope & Sith Holocron",
+"HQ Blasters by Sithspecter OR Droid Animations Fix by Zobizob",
+"HD War Droids by Dark Hope",
+"Ultimate Character Overhaul by Shiningred",
+"HD Ithorians by Dark Hope",
+"Detran's Darth Revan by Detran",
+"HD Duros by Dark Hope",
+"Mandalorian Worn-Out Armor by LordRevan999",
+"K2CP by various authors",
+"Thigh-High Boots for Twi'lek by DarthParametric",
+"Atton Rand with Scruff by felixfelicitas",
+"4k Atton Rand by Constar",
+"Bao-Dur/Darth Maul by Nimduril",
+"Handmaiden - Fit and Athletic by Fair Strides AND/OR Robes With Shadows by PapaZinos",
+"Visually Repair HK by Kexikus",
+"Robes with Shadows by PapaZinos",
+"Lore-Friendly Mandalore by constantinople33",
+"Mira Unpoofed by Ashton Scorpius",
+"T3M4 HD 2K by Darth_Sapiens",
+"HD Visas Marr by Darth_Sapiens",
+"Visas Reduced Clipping by Feeling",
+"Darth Malak's Armor by DarthParametric"
+],
+"mods": [
+[
+"3C-FD Patcher",
+"J"
+],
+[
+"Water Restoration",
+"J"
+],
+[
+"Stutter Fix and Force Cage Update",
+"J"
+],
+[
+"4GB Patcher",
+"Daniel Pistelli"
+],
+[
+"The Sith Lords Restored Content Mod",
+"zbyl2, DarthStoney, Hassat Hunter & VarsityPuppet"
+],
+[
+"TSLRCM Tweak Pack",
+"Pavijan (update by Fair Strides)"
+],
+[
+"Silent Sion Restoration",
+"Emperor Devon"
+],
+[
+"Thematic KOTOR 2 Companions",
+"Sniggles & JCarter426"
+],
+[
+"Prestige Class Saving Throw Fixes",
+"Rovan"
+],
+[
+"Classic Class Attack Bonus",
+"Crimson Knight"
+],
+[
+"Robes with Shadows for TSL",
+"PapaZinos"
+],
+[
+"K2 Community Patch",
+"Multiple; A Future Pilot, JCarter426 Curates"
+],
+[
+"Remote Tells Influence and PATCH",
+"tk102, patch by Leilukin"
+],
+[
+"Fixed / Better Czerka Salvager",
+"OzilsEyes"
+],
+[
+"Ultimate High Resolution Texture Pack",
+"ShiningRedHD"
+],
+[
+"Ultimate Character Overhaul",
+"ShiningRedHD"
+],
+[
+"Ultimate Nar Shaddaa High Resolution",
+"ShiningRedHD"
+],
+[
+"Ultimate Dantooine High Resolution",
+"ShiningRedHD"
+],
+[
+"Ultimate Dxun High Resolution and Patch",
+"ShiningRedHD"
+],
+[
+"Ultimate Onderon High Resolution",
+"ShiningRedHD"
+],
+[
+"Ultimate Korriban High Resolution",
+"ShiningRedHD"
+],
+[
+"Ultimate Malachor High Resolution",
+"ShiningRedHD"
+],
+[
+"Korriban Sith Art HD",
+"MessesWithWolves"
+],
+[
+"Ritual and Water Textures",
+"Nehua"
+],
+[
+"PFHC06 Fix",
+"Ferc Kast"
+],
+[
+"Droid Special Weapons Fix",
+"LoneWanderer"
+],
+[
+"Honest Merchant",
+"TK-664"
+],
+[
+"JC's Minor Fixes",
+"JCarter426"
+],
+[
+"Maintenance Officer Realistic Reskin",
+"Malkior"
+],
+[
+"PLC_Sign",
+"Dark Hope"
+],
+[
+"Kiosk HD",
+"Dark Hope, patch by Marcus Ramikin"
+],
+[
+"Patch",
+"Dark Hope, patch by Marcus Ramikin"
+],
+[
+"PLC_Desk",
+"Dark Hope"
+],
+[
+"Hi-Res Beam Effects",
+"InSidious"
+],
+[
+"Fire And Ice HD",
+"Cinder Skye"
+],
+[
+"Animated Energy Shields",
+"Dark Hope"
+],
+[
+"Blaster Visual Effects",
+"JCarter426"
+],
+[
+"TSL Head Model Fixes",
+"Redrob41"
+],
+[
+"New Holocron Textures",
+"Sith Holocron"
+],
+[
+"Thigh-High Boots for Twi'lek",
+"DarthParametric"
+],
+[
+"Better Twi'lek Heads",
+"Ashton Scorpius"
+],
+[
+"TSL Twi'lek Male NPC Diversity",
+"Leilukin"
+],
+[
+"Dahnis Unique Look",
+"Leilukin"
+],
+[
+"Darth Malak's Armor",
+"DarthParametric"
+],
+[
+"Supermodel Fix",
+"JCarter426"
+],
+[
+"Mandalorian Worn-Out Armor",
+"LordRevan999"
+],
+[
+"HD NPC Portraits",
+"ndix UR"
+],
+[
+"HD PC Portraits",
+"ndix UR"
+],
+[
+"Stylized Portraits TSL",
+"Tinman888 & Sdub"
+],
+[
+"PFHC03 Restoration",
+"Effix"
+],
+[
+"4k Atton",
+"Constar"
+],
+[
+"Atton Rand with Scruff",
+"felixfelicitas"
+],
+[
+"Rounder G0-T0",
+"dirigibalistic"
+],
+[
+"Dark Harbinger",
+"NiuHaka"
+],
+[
+"HD Vrook",
+"Dark Hope"
+],
+[
+"HD Darth Nihilus",
+"Darth_Sapiens"
+],
+[
+"Darth Sion Remake",
+"FF97"
+],
+[
+"Detran's Revan",
+"Detran"
+],
+[
+"Lore-Friendly Mandalore Mask",
+"constantinople33"
+],
+[
+"Visas Reduced Model Clipping",
+"Feeling"
+],
+[
+"HD Visas Marr",
+"Darth_Sapiens"
+],
+[
+"Mira Unpoofed",
+"Ashton Scorpius"
+],
+[
+"T3M4 HD 2K",
+"Darth_Sapiens"
+],
+[
+"Refurbished Astromech Droids",
+"Darth_Sapiens and Sith Holocron"
+],
+[
+"War Droid Mk.1",
+"Dark Hope"
+],
+[
+"Duros HD",
+"Dark Hope"
+],
+[
+"Ithorians HD",
+"Dark Hope"
+],
+[
+"N_oldAMH01 HD",
+"Dark Hope"
+],
+[
+"Canonical Jedi Exile",
+"michaelfung2000"
+],
+[
+"JC's Lightsaber Visual Effects",
+"JCarter426"
+],
+[
+"Enhanced Lightsaber Hilt Variety",
+"J"
+],
+[
+"KOTOR 2 Random Panels",
+"Sith Holocron"
+],
+[
+"Neglected Computer Panel",
+"ScrierOne"
+],
+[
+"Improved Peragus Asteroids",
+"VasiliiZaytsev"
+],
+[
+"Swoop Monitor Replacement Pack",
+"Sith Holocron"
+],
+[
+"Terminal Texture",
+"Dark Hope"
+],
+[
+"Animated Computer Panel",
+"ebmar"
+],
+[
+"RepTab HD",
+"Dark Hope"
+],
+[
+"TSL Backdrop Improvements",
+"Kexikus"
+],
+[
+"JC's Citadel Station Backdrop",
+"JCarter426"
+],
+[
+"HQ Skyboxes II",
+"Kexikus"
+],
+[
+"Ebon Hawk Cockpit Upgrade (LEH_Scre01)",
+"Sith Holocron"
+],
+[
+"Ebon Hawk Cockpit Upgrade (LEH_Scre02)",
+"Sith Holocron"
+],
+[
+"Spark Effect - Ebon Hawk",
+"PapaZinos"
+],
+[
+"Transparent Cockpit Windows TSL",
+"WildKarrde"
+],
+[
+"HD Cockpit Skyboxes",
+"tjsase"
+],
+[
+"FTL Hyperspace Loop",
+"Nym182"
+],
+[
+"Aleema Keto's Robe Description Correction",
+"milestails"
+],
+[
+"Vaklu Short-Term Memory Fix",
+"SuperChameau"
+],
+[
+"Onderon News Make Sense",
+"SuperChameau"
+],
+[
+"Ebon Hawk Downloadable Map",
+"Ashton Scorpius"
+],
+[
+"Kinrath Egg Bash Crystal Drop Fix",
+"Hassat Hunter"
+],
+[
+"Thorium Charge Mod",
+"darth_gil"
+],
+[
+"Kill the Ithorian",
+"Markus Ramikin"
+],
+[
+"Red Floating Lightsabers",
+"Crimson Knight"
+],
+[
+"Choose Mira or Hanharr",
+"Hassat Hunter"
+],
+[
+"Kreia's Fall Ingame Cutscene",
+"danil-ch"
+],
+[
+"PartySwap",
+"DarthTyren & Leilukin"
+],
+[
+"Extended Enclave",
+"danil-ch & Darth Hayze"
+],
+[
+"PartySwap/Extended Enclave Compatch",
+"Leilukin"
+],
+[
+"Extended Korriban Arrival",
+"danil-ch"
+],
+[
+"Prologue Item Recovery",
+"Leilukin"
+],
+[
+"Balance Tweak Pack",
+"Pavijan"
+],
+[
+"Mines Overhaul",
+"offthegridmorty"
+],
+[
+"No Health Regeneration",
+"offthegridmorty"
+],
+[
+"Thematic Sith Lords",
+"Sniggles & JCarter426"
+],
+[
+"Thematic Jedi Masters",
+"Sniggles & JCarter426"
+],
+[
+"Better Disciple Meditation",
+"offthegridmorty"
+],
+[
+"Bao-Dur Can Wear Heavy Armor",
+"Effix"
+],
+[
+"JC's Crystal Attunement",
+"JCarter426"
+],
+[
+"Better Jekk'Jekk'Tarr Thugs",
+"SuperChameau"
+],
+[
+"Logical Jekk'Jekk'Tarr",
+"N-DReW25"
+],
+[
+"Mira's Vanilla Escape for TSLRCM",
+"WildKarrde"
+],
+[
+"Kreia's Lightsaber/Longsword",
+"bead-v"
+],
+[
+"Harbinger Arrival Performance Enhancement",
+"PapaZinos"
+],
+[
+"Visas Voiceover Tweak",
+"danil-ch"
+],
+[
+"Darth Sion and the Male Exile",
+"Leilukin"
+],
+[
+"Sith Assassins with Lightsabers",
+"Lewok2007"
+],
+[
+"True Sith Assassins",
+"offthegridmorty"
+],
+[
+"For Mandalore!",
+"offthegridmorty"
+],
+[
+"Peragus Medical Bay Enhancement",
+"WildKarrde"
+],
+[
+"High Quality Blasters",
+"Sithspecter"
+],
+[
+"Droid Models Animation Fix",
+"CaptainSpoque"
+],
+[
+"Quarterstaff Replacement Pack",
+"DeadMan"
+],
+[
+"AI Upscaled Icon Overhaul",
+"Pramod Marlon"
+],
+[
+"Rescaled Trandoshans",
+"Schizo"
+],
+[
+"Visually Repair HK-47",
+"Kexikus"
+],
+[
+"TSL Expanded Ending",
+"WildKarrde"
+],
+[
+"Consistent Bastila Recognition",
+"Leilukin"
+],
+[
+"Handmaiden - Fit and Athletic",
+"Fair Strides, patch by JCarter426"
+],
+[
+"JC's Handmaiden Sisters",
+"JCarter426"
+],
+[
+"Replacement Loading Screens",
+"Sith Holocron"
+],
+[
+"Part 2",
+"Sith Holocron"
+],
+[
+"Part 3",
+"Sith Holocron"
+],
+[
+"Vibrocutter Changes",
+"Lewok2007"
+],
+[
+"Peragus Large Monitor Adjustment",
+"Sith Holocron"
+],
+[
+"Replacement Peragus II Artwork",
+"Sith Holocron"
+],
+[
+"TSL Galaxy Map Fix Pack",
+"bead-v, Kexikus, and Sith Holocron"
+],
+[
+"Fixed Hologram Models & Admiralty Redux",
+"DarthParametric"
+],
+[
+"Relighting TSL",
+"J"
+],
+[
+"Companion Starting Armors",
+"Ol' Cappy"
+],
+[
+"Improved LS Enlightenment & DS Corruption Feats",
+"offthegridmorty"
+],
+[
+"Repair Affects Stun Droid",
+"offthegridmorty"
+],
+[
+"Improved Force Sight",
+"offthegridmorty"
+],
+[
+"Alignment Affects Force Powers",
+"offthegridmorty"
+],
+[
+"Ultimate Character Overhaul Patches",
+"ShiningRedHD"
+],
+[
+"Bao-Dur/Darth Maul",
+"Nimduril"
+],
+[
+"Realistic Visual Effects",
+"Shem"
+],
+[
+"Remove Duplicate TGA/TPC , OR an .sh file for Linux/Mac users",
+"Flachzangen, Malacand for the .sh script"
+],
+[
+"Thematic Obscured Mausoleum Burial",
+"Sniggles & JCarter426"
+],
+[
+"Character Textures & Model Fixes",
+"Redrob41"
+],
+[
+"Main Menu Fix for Widescreen",
+"DarthParametric"
+],
+[
+"K2 Cutscenes Rescaled",
+"Pops Maellard"
+],
+[
+"KOTOR 2 Remastered Cutscenes",
+"naelavok"
+],
+[
+"K2 Loading Screen Rescaled",
+"Pops Maellard"
+],
+[
+"Workbench Upgrade Screen Camera Tweak",
+"DarthParametric"
+],
+[
+"Upscaled Maps",
+"Tunalex"
+]
+]
+},
+"k2_spoilerfree": {
+"cleanlist": [
+"The \"Saedhe's Head\" module of the TSLRCM Tweak Pack",
+"HQ Blasters by Sithspecter",
+"Refurbished Astromech Droids by Dark Hope & Sith Holocron",
+"HQ Blasters by Sithspecter OR Droid Animations Fix by Zobizob",
+"HD War Droids by Dark Hope",
+"Ultimate Character Overhaul by Shiningred",
+"HD Ithorians by Dark Hope",
+"Detran's Darth Revan by Detran",
+"HD Duros by Dark Hope",
+"Mandalorian Worn-Out Armor by LordRevan999",
+"K2CP by various authors",
+"Thigh-High Boots for Twi'lek by DarthParametric",
+"Atton Rand with Scruff by felixfelicitas",
+"4k Atton Rand by Constar",
+"Bao-Dur/Darth Maul by Nimduril",
+"Handmaiden - Fit and Athletic by Fair Strides AND/OR Robes With Shadows by PapaZinos",
+"[VRHK] by Kexikus",
+"Robes with Shadows by PapaZinos",
+"Lore-Friendly Mandalore by constantinople33",
+"Mira Unpoofed by Ashton Scorpius",
+"T3M4 HD 2K by Darth_Sapiens",
+"[HD VM] by Darth_Sapiens",
+"Visas Reduced Clipping by Feeling",
+"Darth Malak's Armor by DarthParametric"
+],
+"mods": [
+[
+"3C-FD Patcher",
+"J"
+],
+[
+"Water Restoration",
+"J"
+],
+[
+"Stutter Fix and Force Cage Update",
+"J"
+],
+[
+"4GB Patcher",
+"Daniel Pistelli"
+],
+[
+"The Sith Lords Restored Content Mod",
+"zbyl2, DarthStoney, Hassat Hunter & VarsityPuppet"
+],
+[
+"TSLRCM Tweak Pack",
+"Pavijan (update by Fair Strides)"
+],
+[
+"SSR",
+"Emperor Devon"
+],
+[
+"Thematic KOTOR 2 Companions",
+"Sniggles & JCarter426"
+],
+[
+"Prestige Class Saving Throw Fixes",
+"Rovan"
+],
+[
+"Classic Class Attack Bonus",
+"Crimson Knight"
+],
+[
+"Robes with Shadows for TSL",
+"PapaZinos"
+],
+[
+"K2 Community Patch",
+"Multiple; A Future Pilot, JCarter426 Curates"
+],
+[
+"Remote Tells Influence and PATCH",
+"tk102, patch by Leilukin"
+],
+[
+"Fixed / Better Czerka Salvager",
+"OzilsEyes"
+],
+[
+"Ultimate High Resolution Texture Pack",
+"ShiningRedHD"
+],
+[
+"Ultimate Character Overhaul",
+"ShiningRedHD"
+],
+[
+"Ultimate Nar Shaddaa High Resolution",
+"ShiningRedHD"
+],
+[
+"Ultimate D2 High Resolution",
+"ShiningRedHD"
+],
+[
+"Ultimate Dxun High Resolution and Patch",
+"ShiningRedHD"
+],
+[
+"Ultimate Onderon High Resolution",
+"ShiningRedHD"
+],
+[
+"Ultimate K2 High Resolution",
+"ShiningRedHD"
+],
+[
+"Ultimate M High Resolution",
+"ShiningRedHD"
+],
+[
+"PFHC06 Fix",
+"Ferc Kast"
+],
+[
+"Droid Special Weapons Fix",
+"LoneWanderer"
+],
+[
+"Honest Merchant",
+"TK-664"
+],
+[
+"JC's Minor Fixes",
+"JCarter426"
+],
+[
+"Maintenance Officer Realistic Reskin",
+"Malkior"
+],
+[
+"PLC_Sign",
+"Dark Hope"
+],
+[
+"Kiosk HD",
+"Dark Hope, patch by Marcus Ramikin"
+],
+[
+"Patch",
+"Dark Hope, patch by Marcus Ramikin"
+],
+[
+"PLC_Desk",
+"Dark Hope"
+],
+[
+"Hi-Res Beam Effects",
+"InSidious"
+],
+[
+"Fire And Ice HD",
+"Cinder Skye"
+],
+[
+"Animated Energy Shields",
+"Dark Hope"
+],
+[
+"Blaster Visual Effects",
+"JCarter426"
+],
+[
+"TSL Head Model Fixes",
+"Redrob41"
+],
+[
+"New Holocron Textures",
+"Sith Holocron"
+],
+[
+"Thigh-High Boots for Twi'lek",
+"DarthParametric"
+],
+[
+"Better Twi'lek Heads",
+"Ashton Scorpius"
+],
+[
+"Tsl Twilek Male Npc Diversity",
+""
+],
+[
+"Dahnis Unique Look",
+"Leilukin"
+],
+[
+"Darth Malak's Armor",
+"DarthParametric"
+],
+[
+"Supermodel Fix",
+"JCarter426"
+],
+[
+"Mandalorian Worn-Out Armor",
+"LordRevan999"
+],
+[
+"HD NPC Portraits",
+"ndix UR"
+],
+[
+"HD PC Portraits",
+"ndix UR"
+],
+[
+"PFHC03 Restoration",
+"Effix"
+],
+[
+"4k Atton",
+"Constar"
+],
+[
+"Atton Rand with Scruff",
+"felixfelicitas"
+],
+[
+"Rounder G0-T0",
+"dirigibalistic"
+],
+[
+"Dark Harbinger",
+"NiuHaka"
+],
+[
+"HD Vrook",
+"Dark Hope"
+],
+[
+"HD DN",
+"Darth_Sapiens"
+],
+[
+"Darth Sion Remake",
+"FF97"
+],
+[
+"Detran's Revan",
+"Detran"
+],
+[
+"Lore-Friendly Mandalore Mask",
+"constantinople33"
+],
+[
+"VLC",
+"Feeling"
+],
+[
+"HD VM",
+"Darth_Sapiens"
+],
+[
+"Mira Unpoofed",
+"Ashton Scorpius"
+],
+[
+"T3M4 HD 2K",
+"Darth_Sapiens"
+],
+[
+"Refurbished Astromech Droids",
+"Darth_Sapiens and Sith Holocron"
+],
+[
+"War Droid Mk.1",
+"Dark Hope"
+],
+[
+"Duros HD",
+"Dark Hope"
+],
+[
+"Ithorians HD",
+"Dark Hope"
+],
+[
+"N_oldAMH01 HD",
+"Dark Hope"
+],
+[
+"Canonical Jedi Exile",
+"michaelfung2000"
+],
+[
+"JC's Lightsaber Visual Effects",
+"JCarter426"
+],
+[
+"Enhanced Lightsaber Hilt Variety",
+"J"
+],
+[
+"KOTOR 2 Random Panels",
+"Sith Holocron"
+],
+[
+"Neglected Computer Panel",
+"ScrierOne"
+],
+[
+"Improved Peragus Asteroids",
+"VasiliiZaytsev"
+],
+[
+"Swoop Monitor Replacement Pack",
+"Sith Holocron"
+],
+[
+"Terminal Texture",
+"Dark Hope"
+],
+[
+"Animated Computer Panel",
+"ebmar"
+],
+[
+"RepTab HD",
+"Dark Hope"
+],
+[
+"TSL Backdrop Improvements",
+"Kexikus"
+],
+[
+"JC's Citadel Station Backdrop",
+"JCarter426"
+],
+[
+"HQ Skyboxes II",
+"Kexikus"
+],
+[
+"Ebon Hawk Cockpit Upgrade (LEH_Scre01)",
+"Sith Holocron"
+],
+[
+"Ebon Hawk Cockpit Upgrade (LEH_Scre02)",
+"Sith Holocron"
+],
+[
+"Spark Effect - Ebon Hawk",
+"PapaZinos"
+],
+[
+"Transparent Cockpit Windows TSL",
+"WildKarrde"
+],
+[
+"HD Cockpit Skyboxes",
+"tjsase"
+],
+[
+"FTL Hyperspace Loop",
+"Nym182"
+],
+[
+"Aleema Keto's Robe Description Correction",
+"milestails"
+],
+[
+"Vaklu Short-Term Memory Fix",
+"SuperChameau"
+],
+[
+"Onderon News Make Sense",
+"SuperChameau"
+],
+[
+"Ebon Hawk Downloadable Map",
+"Ashton Scorpius"
+],
+[
+"KEBCD",
+"Hassat Hunter"
+],
+[
+"Thorium Charge Mod",
+"darth_gil"
+],
+[
+"Kill the Ithorian",
+"Markus Ramikin"
+],
+[
+"RFL",
+"Crimson Knight"
+],
+[
+"KFIC",
+"danil-ch"
+],
+[
+"EE 2.5",
+"danil-ch & Darth Hayze"
+],
+[
+"EKA",
+"danil-ch"
+],
+[
+"Prologue Item Recovery",
+"Leilukin"
+],
+[
+"Balance Tweak Pack",
+"Pavijan"
+],
+[
+"Mines Overhaul",
+"offthegridmorty"
+],
+[
+"No Health Regeneration",
+"offthegridmorty"
+],
+[
+"TSL",
+"Snigaroo"
+],
+[
+"TJM",
+"Sniggles & JCarter426"
+],
+[
+"Better Disciple Meditation",
+"offthegridmorty"
+],
+[
+"Bao-Dur Can Wear Heavy Armor",
+"Effix"
+],
+[
+"JC's Crystal Attunement",
+"JCarter426"
+],
+[
+"Better JJT Thugs",
+"SuperChameau"
+],
+[
+"Logical JJT",
+"N-DReW25"
+],
+[
+"Mira's Vanilla Escape for TSLRCM",
+"WildKarrde"
+],
+[
+"Kreia's L/Longsword",
+"bead-v"
+],
+[
+"Harbinger Arrival Performance Enhancement",
+"PapaZinos"
+],
+[
+"N-V Tweak",
+"danil-ch"
+],
+[
+"DSME",
+"Leilukin"
+],
+[
+"SAwL",
+"Lewok2007"
+],
+[
+"True SA",
+"offthegridmorty"
+],
+[
+"For Mandalore!",
+"offthegridmorty"
+],
+[
+"Peragus Medical Bay Enhancement",
+"WildKarrde"
+],
+[
+"High Quality Blasters",
+"Sithspecter"
+],
+[
+"Droid Models Animation Fix",
+"CaptainSpoque"
+],
+[
+"Quarterstaff Replacement Pack",
+"DeadMan"
+],
+[
+"AI Upscaled Icon Overhaul",
+"Pramod Marlon"
+],
+[
+"Rescaled Trandoshans",
+"Schizo"
+],
+[
+"VRHK",
+"Kexikus"
+],
+[
+"TSL Expanded Ending",
+"WildKarrde"
+],
+[
+"Consistent Bastila Recognition",
+"Leilukin"
+],
+[
+"Handmaiden - Fit and Athletic",
+"Fair Strides"
+],
+[
+"JC's Handmaiden Sisters",
+"JCarter426"
+],
+[
+"Replacement Loading Screens",
+"Sith Holocron"
+],
+[
+"Vibrocutter Changes",
+"Lewok2007"
+],
+[
+"Peragus Large Monitor Adjustment",
+"Sith Holocron"
+],
+[
+"Replacement Peragus II Artwork",
+"Sith Holocron"
+],
+[
+"TSL Galaxy Map Fix Pack",
+"bead-v, Kexikus, and Sith Holocron"
+],
+[
+"Fixed Hologram Models & Admiralty Redux",
+"DarthParametric"
+],
+[
+"Relighting TSL",
+"J"
+],
+[
+"Companion Starting Armors",
+"Ol' Cappy"
+],
+[
+"Improved LS Enlightenment & DS Corruption Feats",
+"offthegridmorty"
+],
+[
+"Repair Affects Stun Droid",
+"offthegridmorty"
+],
+[
+"Improved Force Sight",
+"offthegridmorty"
+],
+[
+"Alignment Affects Force Powers",
+"offthegridmorty"
+],
+[
+"Ultimate Character Overhaul Patches",
+"ShiningRedHD"
+],
+[
+"Bao-Dur/Darth Maul",
+"Nimduril"
+],
+[
+"Realistic Visual Effects",
+"Shem"
+],
+[
+"Remove Duplicate TGA/TPC , OR an .sh file for Linux/Mac users",
+"Flachzangen, Malacand for the .sh script"
+],
+[
+"Thematic Obscured Mausoleum Burial",
+"Sniggles & JCarter426"
+],
+[
+"Character Textures & Model Fixes",
+"Redrob41"
+],
+[
+"Main Menu Fix for Widescreen",
+"DarthParametric"
+],
+[
+"K2 Cutscenes Rescaled",
+"Pops Maellard"
+],
+[
+"KOTOR 2 Remastered Cutscenes",
+"naelavok"
+],
+[
+"K2 Loading Screen Rescaled",
+"Pops Maellard"
+],
+[
+"Workbench Upgrade Screen Camera Tweak",
+"DarthParametric"
+],
+[
+"Upscaled Maps",
+"Tunalex"
+]
+]
+}
+}

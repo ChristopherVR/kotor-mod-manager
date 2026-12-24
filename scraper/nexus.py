@@ -325,15 +325,22 @@ def list_files(game: str, mod_id: int, key: str) -> list[dict]:
 
 
 def pick_files(files: list[dict], keep_names: Optional[list[str]] = None,
-               ignore_names: Optional[list[str]] = None) -> list[dict]:
+               ignore_names: Optional[list[str]] = None,
+               variant: Optional[list[str]] = None,
+               choose: "Optional[Callable]" = None) -> list[dict]:
     """
     Choose which of a mod's files to download.
 
     Build guides say "download only X" / "skip Y"; without those, take the
     primary MAIN file (newest if there are several). Old, archived and deleted
     files are never offered.
+
+    variant: version markers the guide recommends ("2x", "tpc"). Only one
+    version of the same content is ever returned. choose(versions, recommended)
+    lets the player pick it; each version is given as a label.
     """
     from scraper.deadlystream import download_name_excluded, download_name_matches
+    from scraper.variants import narrow, one_per_family, with_versions
 
     usable = [f for f in files
               if (f.get("category_name") or "").upper()
@@ -345,6 +352,18 @@ def pick_files(files: list[dict], keep_names: Optional[list[str]] = None,
     def newest(fs: list[dict]) -> dict:
         return max(fs, key=lambda f: f.get("uploaded_timestamp") or 0)
 
+    def label(f: dict) -> str:
+        return f.get("name") or f.get("file_name") or ""
+
+    def one_version(picked: list[dict]) -> list[dict]:
+        by_label: dict[str, dict] = {}
+        for f in sorted(usable, key=lambda f: f.get("uploaded_timestamp") or 0):
+            by_label[label(f)] = f
+        by_label.update({label(f): f for f in picked})
+        wanted = [label(f) for f in picked]
+        offered = with_versions(wanted, list(by_label))
+        return [by_label[n] for n in one_per_family(offered, variant, wanted, choose)]
+
     if keep_names:
         # The exact file first; a name that merely starts the same is a last resort.
         named = [f for f in usable
@@ -353,11 +372,16 @@ def pick_files(files: list[dict], keep_names: Optional[list[str]] = None,
             named = [f for f in usable
                      if download_name_matches(f.get("file_name", ""), keep_names)]
         if named:
-            return named
+            return one_version(named)
     mains = [f for f in usable if (f.get("category_name") or "").upper() == "MAIN"]
     primary = [f for f in mains if f.get("is_primary")]
+    if variant and mains:
+        # The page's primary file may be the version the guide advises against.
+        best = narrow([label(f) for f in mains], variant)
+        if len(best) < len(mains):
+            return one_version([newest([f for f in mains if label(f) in best])])
     pool = primary or mains or usable
-    return [newest(pool)] if pool else []
+    return one_version([newest(pool)]) if pool else []
 
 
 def download_link(game: str, mod_id: int, file_id: int, api_key: str,

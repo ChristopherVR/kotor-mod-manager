@@ -585,6 +585,55 @@ def record_install(
         return mod
 
 
+def loose_files_of(game: str, name: str, source_ref: str) -> dict[str, str]:
+    """{path: checksum} of the loose files recorded for a mod, {} when none."""
+    return {f.rel_path: f.sha256 for m in load_manifest(game).mods
+            if m.enabled and _name_key(m.name) == _name_key(name)
+            and str(m.source_ref) == str(source_ref)
+            for f in m.deployed_files}
+
+
+def remove_leftovers(game: str, game_root: Path, name: str, source_ref: str,
+                     before: dict[str, str], now: set[str]) -> list[str]:
+    """
+    After a mod is installed again, delete the Override files its earlier
+    install put there and this one no longer does (another version of the mod, or
+    files that should never have been copied). Left behind, an old .tga would
+    keep winning over the new .tpc.
+
+    Only untouched copies are deleted, and never a file another mod also has.
+    `before` is what loose_files_of returned before the install, `now` the paths
+    just installed.
+    """
+    current = {p.lower() for p in now}
+    stale = {p: sha for p, sha in before.items()
+             if p.lower() not in current and p.lower().startswith("override/")}
+    if not stale:
+        return []
+    removed: list[str] = []
+    with _MANIFEST_LOCK:
+        manifest = load_manifest(game)
+        own = [m for m in manifest.mods if _name_key(m.name) == _name_key(name)
+               and str(m.source_ref) == str(source_ref)]
+        shared = {f.rel_path.lower() for m in manifest.mods if m not in own
+                  for f in [*m.deployed_files, *m.baked_files]}
+        shared |= {f.rel_path.lower() for m in own for f in m.baked_files}
+        for rel, sha in stale.items():
+            if rel.lower() in shared:
+                continue
+            target = _safe_join(game_root, rel)
+            try:
+                if target.is_file() and _sha256(target) == sha:
+                    target.unlink()
+                    removed.append(target.name)
+            except OSError:
+                continue
+        for m in own:
+            m.deployed_files = [f for f in m.deployed_files if f.rel_path not in stale]
+        save_manifest(manifest)
+    return removed
+
+
 # ---------------------------------------------------------------------------
 # Enable / disable / uninstall
 # ---------------------------------------------------------------------------

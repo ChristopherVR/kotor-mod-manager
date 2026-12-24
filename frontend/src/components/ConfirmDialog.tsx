@@ -14,13 +14,15 @@ interface ConfirmDialogProps {
   onAnswer: (id: string, choice: string) => void;
 }
 
-// A question from the installer. Closing the window counts as the last option
-// (skip), so nothing is ever changed without a click on the first button.
+// A question from the installer. Closing the window counts as "skip", so nothing
+// is ever changed without a click on the first button. A question without a skip
+// option (which version of a mod to use) has a default: closing it sends no
+// answer, and the installer then uses the recommended version.
 export function ConfirmDialog({ request, onAnswer }: ConfirmDialogProps) {
   const t = useT();
   const label = (o: string) => (o === "continue" || o === "skip" ? t(`confirm.${o}`) : o);
-  const decline = request ? request.options[request.options.length - 1] : "";
-  const pickFromList = (request?.options.length ?? 0) > 2;
+  const decline = request?.options.includes("skip") ? "skip" : "";
+  const pickFromList = (request?.options.length ?? 0) > 2 || !decline;
 
   return (
     <Dialog

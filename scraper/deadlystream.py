@@ -12,6 +12,8 @@ import keyring
 import requests
 from bs4 import BeautifulSoup
 
+from scraper.variants import Choose, one_per_family, with_versions
+
 SERVICE_NAME = "kotor_mod_installer_ds"
 CSRF_RE = re.compile(r'"csrfKey"\s*:\s*"([a-f0-9]+)"', re.IGNORECASE)
 # Also try meta tag
@@ -719,6 +721,8 @@ class DeadlyStreamClient:
         screen_resolution: str = "",
         choose_variant: Optional[Callable[[list[dict]], Optional[dict]]] = None,
         resolution_companions: Optional[list[str]] = None,
+        variant: Optional[list[str]] = None,
+        choose_version: Optional[Choose] = None,
     ) -> list[Path]:
         """
         Download files in a (possibly multi-file) submission.
@@ -745,9 +749,32 @@ class DeadlyStreamClient:
         screen_resolution: only used when there is no choose_variant. The
         variant closest to this is downloaded.
 
+        variant: version markers the guide recommends ("2x", "tpc"). Of several
+        versions of the same content, only one is downloaded.
+
+        choose_version: called with the versions' file names and the recommended
+        one; returns the one to download. None downloads nothing. Without it the
+        recommended version is used.
+
         Returns the list of downloaded local paths in page order.
         """
         records = self.list_download_records(file_id, slug)
+        names = [unquote(r.get("name") or "") for r in records]
+        kept = select_keep_matches(names, keep_names or []) or names
+        offered = [n for n in with_versions(kept, names)
+                   if not download_name_excluded(n, ignore_names or [])]
+        single = one_per_family(offered, variant, kept, choose_version)
+        if offered and not single:
+            return []
+        if len(single) < len(offered):
+            if keep_names and kept != names:
+                # The names are known, and the player may prefer another version
+                # than the one the guide names.
+                records = [r for r, n in zip(records, names) if n in single]
+                keep_names = None
+            else:
+                gone = set(offered) - set(single)
+                records = [r for r, n in zip(records, names) if n not in gone]
         companions = resolution_companions or []
         variants = [] if keep_names else resolution_variants(records, companions)
         if variants and choose_variant:

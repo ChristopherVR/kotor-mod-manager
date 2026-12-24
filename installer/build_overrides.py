@@ -191,7 +191,7 @@ K1_SPOILERFREE: dict[str, dict] = {
     # [16] Ultimate Character Overhaul - 2x .tpc build, patches come later (176).
     "guide:16": {
         "layer": LAYER_AREA,
-        "download_only": ["2x", "tpc"],
+        "download_variant": ["2x", "tpc"],
         "note": "Main package only - the UCO compatibility patches are entry 176.",
     },
 
@@ -233,8 +233,7 @@ K1_SPOILERFREE: dict[str, dict] = {
     "2517": {"layer": LAYER_NPC},
 
     # [34] This one wants .tga, NOT .tpc - the opposite of the Ultimate packs.
-    "2514": {"layer": LAYER_NPC, "download_only": [".tga"],
-             "download_ignore": [".tpc"], "requires_patch": True},
+    "2514": {"layer": LAYER_NPC, "download_variant": ["tga"], "requires_patch": True},
 
     # [35] Slim vs original necks is player taste. Slim is the installer
     # default; the choice cascades to entry 111's "Original Necks" folder.
@@ -271,7 +270,7 @@ K1_SPOILERFREE: dict[str, dict] = {
     "2164": {"layer": LAYER_ANTAGONIST},
     "1962": {"layer": LAYER_ANTAGONIST},
     "guide:45": {"layer": LAYER_UI_COSMETIC},
-    "1213": {"layer": LAYER_PC, "download_only": ["V2"], "file_except": ["V1 Looks"]},
+    "1213": {"layer": LAYER_PC, "download_variant": ["v2"], "file_except": ["V1 Looks"]},
 
     # -- Layer 6: clothing --------------------------------------------------
 
@@ -407,7 +406,7 @@ K1_SPOILERFREE: dict[str, dict] = {
     "938": {
         "layer": LAYER_SKYBOX,
         "namespace_preferences": ["Medium"],
-        "download_only": ["Medium"],
+        "download_variant": ["m"],
         "note": "Medium textures recommended: very large cockpit textures slow "
                 "Ebon Hawk loads and risk save corruption.",
     },
@@ -681,18 +680,9 @@ K1_SPOILERFREE: dict[str, dict] = {
 
     # [176] The UCO patch set, applied in the guide's stated order and only for
     # the mods actually in this build.
-    "guide:176": {
-        "layer": LAYER_PATCHES,
-        "requires": ["guide:16"],
-        "file_except": ["Better Twi'lek Male Heads", "Republic Soldier's New Shade",
-                        "JC's Mandalorian Armor", "Mandalorian"],
-        "note": "Order: JC's Minor Fixes compatch (delete N_CommM02-N_CommM08 "
-                "from Aesthetics Improvements), then K1CP (delete PLC_SSldCrps.tpc), "
-                "then the remaining patches matching mods in this build. Skip the "
-                "Better Twi'lek Male Heads and Republic Soldier's New Shade "
-                "patches, and JC's Mandalorian Armor (entry 179 covers it better). "
-                "For Thigh-High Boots, apply both NPC Replacement and Optional.",
-    },
+    # Which patches and files to leave out depends on the mods the player has;
+    # that is read from the guide's text (see _parse_companion_files).
+    "guide:176": {"layer": LAYER_PATCHES, "requires": ["guide:16"]},
 
     # [177] Both components: the Override folder, plus only the PFBBL/PMBBL
     # player clothing files.
@@ -713,16 +703,9 @@ K1_SPOILERFREE: dict[str, dict] = {
                 "Soldier Fix are installed.",
     },
 
-    # [179] 2x .tpc, and the cleaner.bat/cleanlist step is a manual pre-step.
-    "2659": {
-        "layer": LAYER_PATCHES,
-        "download_only": ["2x", "tpc"],
-        "manual_only": True,
-        "manual_reason": "Needs the mod's cleaner.bat plus cleanlist_k1_sf.txt run "
-                         "against the 'Copy contents to KotOR's Override folder' "
-                         "folder to strip files that clash with the rest of the "
-                         "build, before anything is copied to Override.",
-    },
+    # [179] 2x .tpc. The guide's cleanlist is applied by the app itself (see
+    # installer/cleanlist.py), so cleaner.bat never has to be run.
+    "2659": {"layer": LAYER_PATCHES, "download_variant": ["2x", "tpc"]},
 
     # -- Layer 17: widescreen ----------------------------------------------
 
