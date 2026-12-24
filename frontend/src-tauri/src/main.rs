@@ -35,6 +35,22 @@ const BACKEND_PORT: &str = "8756";
 
 struct BackendChild(Mutex<Option<Child>>);
 
+/// The secret that lets this app, and nothing else, use the local backend. Made
+/// new at every launch and shared only with the backend and the main window.
+struct BackendToken(String);
+
+fn new_backend_token() -> String {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).expect("the system could not provide random numbers");
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[tauri::command]
+fn backend_token(window: tauri::WebviewWindow, token: tauri::State<BackendToken>) -> Result<String, String> {
+    if window.label() != "main" { return Err("Only the installer can use its backend".into()); }
+    Ok(token.0.clone())
+}
+
 /// Marker file the Nexus Mods download ships next to the app. Nexus does not
 /// allow apps that replace themselves, so its build only announces new versions.
 const NO_SELF_UPDATE_MARKER: &str = "nexus-build.flag";
@@ -52,7 +68,7 @@ fn extract_backend() -> std::path::PathBuf {
     let _ = std::fs::create_dir_all(&dir);
     let path = dir.join(format!("kotor-backend-{}{}", VERSION, BACKEND_SUFFIX));
 
-    remove_stale_backends(&dir, &path);
+    stop_leftover_backends(&dir, &path);
 
     // (Re)write only if missing or a different size (e.g. after an update).
     let need_write = match std::fs::metadata(&path) {
@@ -71,10 +87,15 @@ fn extract_backend() -> std::path::PathBuf {
     path
 }
 
-fn spawn_backend() -> Option<Child> {
+fn spawn_backend(token: &str) -> Option<Child> {
     let path = extract_backend();
     let mut cmd = Command::new(&path);
     cmd.args(["--host", "127.0.0.1", "--port", BACKEND_PORT]);
+    // In the environment, not the arguments, which other programs can list.
+    cmd.env("KMI_API_TOKEN", token);
+    if tauri::is_dev() {
+        cmd.env("KMI_DEV_ORIGINS", "1");
+    }
     if self_update_disabled() {
         cmd.env("KMI_NO_SELF_UPDATE", "1");
     }
@@ -126,14 +147,15 @@ fn stop_backend(mut child: Child) {
     }
 }
 
-/// Stop backends left over from other versions (e.g. after an update) and
-/// delete their files, so a stale one cannot keep the port and answer for us.
-fn remove_stale_backends(dir: &std::path::Path, keep: &std::path::Path) {
+/// Stop backends left over from an earlier run and delete the files of other
+/// versions. One that kept the port would refuse this launch's token. Only call
+/// this once we know no other copy of the app is running.
+fn stop_leftover_backends(dir: &std::path::Path, keep: &std::path::Path) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
         let p = entry.path();
         let name = entry.file_name().to_string_lossy().into_owned();
-        if p == keep || !name.starts_with("kotor-backend-") {
+        if !name.starts_with("kotor-backend-") {
             continue;
         }
         #[cfg(windows)]
@@ -146,6 +168,9 @@ fn remove_stale_backends(dir: &std::path::Path, keep: &std::path::Path) {
         #[cfg(unix)]
         {
             let _ = Command::new("pkill").args(["-f", &p.display().to_string()]).status();
+        }
+        if p == keep {
+            continue;
         }
         for _ in 0..5 {
             if std::fs::remove_file(&p).is_ok() {
@@ -235,16 +260,18 @@ fn apply_update(window: tauri::WebviewWindow, app: tauri::AppHandle, new_path: S
 /// Hand an nxm:// link (Nexus "Mod manager download") to the backend, which
 /// passes it to the download that is waiting for it. Retries briefly because
 /// the backend may still be starting when the app is launched by the link.
-fn send_nxm(url: String) {
-    post_backend("/api/nexus/nxm", serde_json::json!({ "url": url }).to_string());
+fn send_nxm(app: &tauri::AppHandle, url: String) {
+    let token = app.state::<BackendToken>().0.clone();
+    post_backend("/api/nexus/nxm", token, serde_json::json!({ "url": url }).to_string());
 }
 
 /// POST a JSON body to the local backend, retrying briefly while it starts.
-fn post_backend(path: &'static str, body: String) {
+fn post_backend(path: &'static str, token: String, body: String) {
     std::thread::spawn(move || {
         let req = format!(
             "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\
              Content-Type: application/json\r\nContent-Length: {len}\r\n\
+             X-KMI-Token: {token}\r\n\
              Connection: close\r\n\r\n{body}",
             path = path, port = BACKEND_PORT, len = body.len(), body = body
         );
@@ -388,24 +415,30 @@ fn main() {
     builder
         .plugin(tauri_plugin_deep_link::init())
         .setup(|app| {
+            // Started here rather than earlier: by now a second launch has handed
+            // over to the running app and exited, so it cannot stop its backend.
+            let child = spawn_backend(&app.state::<BackendToken>().0);
+            *app.state::<BackendChild>().0.lock().unwrap() = child;
             // Undo a claim left behind if the app died while one was held.
             release_nxm(app.handle());
             if let Ok(Some(urls)) = app.deep_link().get_current() {
                 for u in urls {
-                    send_nxm(u.to_string());
+                    send_nxm(app.handle(), u.to_string());
                 }
             }
-            app.deep_link().on_open_url(|event| {
+            let handle = app.handle().clone();
+            app.deep_link().on_open_url(move |event| {
                 for u in event.urls() {
-                    send_nxm(u.to_string());
+                    send_nxm(&handle, u.to_string());
                 }
             });
             Ok(())
         })
         .plugin(tauri_plugin_dialog::init())
-        .manage(BackendChild(Mutex::new(spawn_backend())))
+        .manage(BackendToken(new_backend_token()))
+        .manage(BackendChild(Mutex::new(None)))
         .manage(gamefront::Session::default())
-        .invoke_handler(tauri::generate_handler![apply_update, set_nxm_handler,
+        .invoke_handler(tauri::generate_handler![apply_update, backend_token, set_nxm_handler,
             gamefront::open_gamefront, gamefront::finish_gamefront,
             gamefront::close_gamefront, gamefront::gamefront_account,
             gamefront::sign_out_gamefront])

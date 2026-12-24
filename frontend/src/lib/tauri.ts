@@ -5,6 +5,18 @@ export function isTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
+let token: Promise<string> | null = null;
+
+/** The secret this launch of the app shares with its local backend. In a plain
+ * browser (dev) it comes from VITE_BACKEND_TOKEN. */
+export function backendToken(): Promise<string> {
+  if (!isTauri()) return Promise.resolve(import.meta.env.VITE_BACKEND_TOKEN ?? "");
+  token ??= import("@tauri-apps/api/core")
+    .then(({ invoke }) => invoke<string>("backend_token"))
+    .catch((e) => { token = null; throw e; });
+  return token;
+}
+
 const GAMEFRONT_OPEN_TIMEOUT_MS = 20_000;
 
 export async function openGameFront(request: {

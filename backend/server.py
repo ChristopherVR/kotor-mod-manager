@@ -24,8 +24,10 @@ import uvicorn
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 import config as cfg
+from backend import security
 from backend.models import (
     ActiveProfileRequest,
     AddBuildRequest,
@@ -126,7 +128,7 @@ class EventHub:
         self._loop = loop
 
     async def connect(self, ws: WebSocket) -> None:
-        await ws.accept()
+        await ws.accept(subprotocol=security.WS_PROTOCOL)
         self._clients.add(ws)
 
     def disconnect(self, ws: WebSocket) -> None:
@@ -196,12 +198,21 @@ _nexus.NXM.on_active = _nxm_active
 
 app = FastAPI(title="KOTOR Mod Installer Backend", version=__version__)
 
+_API_TOKEN, _API_TOKEN_GIVEN = security.take_token()
+
+# Added innermost first: the host check runs before CORS, then the token check.
+app.add_middleware(
+    security.RequireAppToken,
+    token=_API_TOKEN,
+    origins=security.allowed_origins(),
+)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],          # localhost-only service; Tauri + Vite dev
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=security.allowed_origins(),
+    allow_methods=["GET", "POST", "PATCH", "DELETE"],
+    allow_headers=["Content-Type", security.TOKEN_HEADER],
 )
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=security.ALLOWED_HOSTS)
 
 # Mod-manager (Library) routes
 from backend.library_routes import bind_state as _bind_library, library_router  # noqa: E402
@@ -1194,6 +1205,10 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8756)
     args = parser.parse_args()
+    if not _API_TOKEN_GIVEN:
+        # Only when run by hand: the desktop app always passes its own token.
+        print(f"No {security.TOKEN_ENV} was set, so this run made its own. To use the UI in "
+              f"a browser, start it with VITE_BACKEND_TOKEN={_API_TOKEN}", flush=True)
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
 
 
