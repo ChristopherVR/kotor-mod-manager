@@ -59,7 +59,7 @@ export function NexusKeyForm({
     try {
       const latest = await api.getSettings();
       await api.setSettings({ ...latest, nexus_api_key: nexusKey.trim() });
-      const v = await api.nexusValidate();
+      const v = await api.nexusValidate(true);
       setValidation(v);
       onValidated?.(v);
       addLog(

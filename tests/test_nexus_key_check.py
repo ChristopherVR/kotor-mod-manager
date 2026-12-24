@@ -90,3 +90,31 @@ def test_a_busy_nexus_leaves_the_saved_key_alone(monkeypatch):
     monkeypatch.setattr(nexus.nexus_http, "open_approved", busy)
     assert server.nexus_validate()["error"] == "rate_limited"
     assert server._nexus_key_set()
+
+
+def test_settings_asks_nexus_about_a_key_only_once(monkeypatch):
+    from backend import server
+    conf = {"nexus_api_key": "first"}
+    replies = {"first": {"ok": True, "name": "Revan", "is_premium": True},
+               "second": {"ok": True, "name": "Bastila", "is_premium": False}}
+    asked = []
+    monkeypatch.setattr(server.cfg, "load", lambda: dict(conf))
+    monkeypatch.setattr(server, "_nexus_account", {})
+    monkeypatch.setattr(nexus, "_limits", {})
+    monkeypatch.setattr(nexus, "validate", lambda key: asked.append(key) or replies[key])
+
+    revan = {"ok": True, "name": "Revan", "is_premium": True, "limits": {}}
+    for _ in range(3):
+        assert server.nexus_validate() == revan
+    assert asked == ["first"]
+    # Saving checks again, but a busy Nexus does not undo an accepted key.
+    replies["first"] = {"ok": False, "error": "rate_limited"}
+    assert server.nexus_validate(refresh=True) == revan
+    # Another key is another account.
+    conf["nexus_api_key"] = "second"
+    assert server.nexus_validate()["name"] == "Bastila"
+    # A refused key is never remembered.
+    replies["second"] = {"ok": False, "error": "rejected"}
+    assert server.nexus_validate(refresh=True)["error"] == "rejected"
+    assert server.nexus_validate()["error"] == "rejected"
+    assert asked == ["first", "first", "second", "second", "second"]

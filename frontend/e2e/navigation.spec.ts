@@ -243,7 +243,7 @@ for (const [error, message] of [
   ["something_new", "Key invalid or could not be verified."],
 ]) {
   test(`a failed Nexus key check explains itself: ${error}`, async ({ page }) => {
-    await page.route("**/api/nexus/validate", route => route.fulfill({ json: { ok: false, error } }));
+    await page.route("**/api/nexus/validate**", route => route.fulfill({ json: { ok: false, error } }));
     await page.goto("/#settings");
     await page.reload();
     await page.getByRole("button", { name: "Account", exact: true }).click();
