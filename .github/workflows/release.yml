@@ -4,7 +4,8 @@ name: Release
 # (git-cliff), regenerate CHANGELOG.md, bump installer/_version.py, tag it, and
 # build + publish the release. One workflow run does bump → build → release, so
 # it does not depend on a token-pushed tag re-triggering CI.
-# Nexus publication follows the successful GitHub release. See nexus/README.md.
+# Nexus publication is switched off unless the repository variable NEXUS_PUBLISH
+# is set to "true". See nexus/README.md.
 
 on:
   push:
@@ -137,7 +138,7 @@ jobs:
   nexus:
     name: Nexus (${{ matrix.label }})
     needs: [version, build-release]
-    if: needs.version.outputs.release == 'true'
+    if: needs.version.outputs.release == 'true' && vars.NEXUS_PUBLISH == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
