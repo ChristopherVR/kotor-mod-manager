@@ -224,3 +224,23 @@ test("switching appearance preserves the build and remembers the theme", async (
   await expect(page.getByRole("button", { name: "Switch to dark mode" })).toBeVisible();
   await expect(page.locator("html")).toHaveClass(/light/);
 });
+
+test("opening Settings shows the Nexus account without checking it again", async ({ page }) => {
+  const nexusCalls: string[] = [];
+  page.on("request", r => {
+    const path = new URL(r.url()).pathname;
+    if (path.startsWith("/api/nexus/")) nexusCalls.push(path);
+  });
+  await page.route("http://127.0.0.1:8756/api/nexus/oauth", route => route.fulfill({
+    json: { available: true, built_in_client: true, client_id: "", signed_in: true, name: "Revan",
+            is_premium: true, limits: { daily_remaining: 900, hourly_remaining: 50 }, flow: { status: "idle" } },
+  }));
+  for (let visit = 0; visit < 2; visit++) {
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByRole("button", { name: "Account", exact: true }).click();
+    await expect(page.getByText("Signed in as Revan \u00b7 Premium")).toBeVisible();
+    await expect(page.getByText("Nexus allowance left: 900 today, 50 this hour.")).toBeVisible();
+    await page.getByRole("button", { name: "Builds", exact: true }).click();
+  }
+  expect(new Set(nexusCalls)).toEqual(new Set(["/api/nexus/oauth"]));
+});

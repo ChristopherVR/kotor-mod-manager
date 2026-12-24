@@ -137,7 +137,7 @@ export function SetupWizard({
 
         {step === "nexus" && (
           <StepBody icon={KeyRound} title={t("setup.nexus.title")}>
-            <NexusSignIn addLog={addLog} onValidated={(v) => setNexusOk(v.ok)} />
+            <NexusSignIn addLog={addLog} onSignedIn={setNexusOk} />
           </StepBody>
         )}
 

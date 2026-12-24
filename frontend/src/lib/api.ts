@@ -78,18 +78,6 @@ export interface Settings {
   preferred_resolution: string;
 }
 
-export interface NexusValidation {
-  ok: boolean;
-  name?: string;
-  is_premium?: boolean;
-  /** What Nexus last reported about this account's allowance (absent if not sent). */
-  limits?: { hourly_remaining?: number; daily_remaining?: number };
-  /** Why the check failed: a code with a settings.nexus.error.* message. */
-  error?: string;
-  /** The technical reason, for the activity log and bug reports. */
-  detail?: string;
-}
-
 export interface NexusOAuthState {
   /** A Nexus client ID is set, so sign-in can start. */
   available: boolean;
@@ -100,6 +88,8 @@ export interface NexusOAuthState {
   signed_in: boolean;
   name: string;
   is_premium: boolean;
+  /** What Nexus last reported about this account's allowance (absent until it has). */
+  limits?: { hourly_remaining?: number; daily_remaining?: number };
   flow: {
     status: "idle" | "waiting" | "done" | "error" | "cancelled";
     error?: string;
@@ -252,7 +242,6 @@ export const api = {
       body: JSON.stringify({ username, password, save }),
     }),
   logout: () => req<{ ok: boolean }>("/api/logout", { method: "POST" }),
-  nexusValidate: () => req<NexusValidation>("/api/nexus/validate"),
   nexusOAuth: () => req<NexusOAuthState>("/api/nexus/oauth"),
   nexusOAuthStart: (client_id = "") =>
     req<{ ok: boolean; url: string }>("/api/nexus/oauth/start", {

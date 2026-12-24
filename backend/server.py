@@ -804,23 +804,21 @@ def nexus_nxm(req: NxmRequest) -> dict:
     return {"ok": True}
 
 
-@app.get("/api/nexus/validate")
-def nexus_validate() -> dict:
-    """Check the Nexus sign-in (Settings UI)."""
-    from scraper import nexus
-    return nexus.validate(_nexus_auth())
-
-
 # Sign in with Nexus Mods (OAuth 2.0 + PKCE) ---------------------------------
 
 @app.get("/api/nexus/oauth")
 def nexus_oauth_state() -> dict:
-    """Whether sign-in is offered, who is signed in, and how a sign-in is going."""
+    """Whether sign-in is offered, who is signed in, and how a sign-in is going.
+
+    Answered from what the app already knows, without contacting Nexus: the name
+    and Premium status come from the signed access token, and the allowance from
+    the last request that was made anyway."""
     built_in = _nexus_oauth.built_in_client_id()
     return {"available": _nexus_oauth.available(),
             "built_in_client": built_in,
             "client_id": "" if built_in else _nexus_oauth.client_id(),
             **_nexus_oauth.account(),
+            "limits": _nexus.rate_limits(),
             "flow": _nexus_oauth.flow_status()}
 
 
@@ -847,6 +845,7 @@ def nexus_oauth_cancel() -> dict:
 @app.post("/api/nexus/oauth/signout")
 def nexus_oauth_signout() -> dict:
     _nexus_oauth.sign_out()
+    _nexus.forget_rate_limits()
     return {"ok": True}
 
 
@@ -871,6 +870,7 @@ def nexus_oauth_callback(code: str = "", oauth_state: str = Query("", alias="sta
         acc = _nexus_oauth.complete(code, oauth_state, error)
     except _nexus_oauth.NexusOAuthError as e:
         return _oauth_page("Not signed in", f"{e} You can close this tab.", ok=False)
+    _nexus.forget_rate_limits()  # They were the previous account's.
     state.hub.publish({"type": "log", "tag": "success",
                        "message": f"Signed in to Nexus Mods as {acc.get('name') or 'your account'}."})
     return _oauth_page("Signed in to Nexus Mods",

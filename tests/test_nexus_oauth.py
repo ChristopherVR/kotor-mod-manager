@@ -689,3 +689,36 @@ def test_an_api_key_cannot_be_saved_again(monkeypatch):
     monkeypatch.setattr(server.cfg, "save", saved.update)
     server.set_settings(SettingsModel(**{"language": "en", "nexus_api_key": "old-secret"}))
     assert "nexus_api_key" not in saved and "nexus_api_key" not in server.get_settings()
+
+
+# ---------------------------------------------------------------------------
+# What Settings shows
+# ---------------------------------------------------------------------------
+
+def test_settings_shows_the_account_without_contacting_nexus(monkeypatch, rsa_key):
+    from backend import server
+    _sign_in(monkeypatch, rsa_key, roles=("member", "premium"))
+    monkeypatch.setattr(nexus, "_limits", {"daily_remaining": "900", "hourly_remaining": "50"})
+    monkeypatch.setattr(oauth, "_post_form", lambda *a, **k: pytest.fail("asked Nexus"))
+    monkeypatch.setattr(nexus.nexus_http, "open_approved", lambda *a, **k: pytest.fail("asked Nexus"))
+    for expired in (False, True):
+        if expired:
+            oauth._cache["expires_at"] = time.time() - 10
+        for _ in range(3):
+            shown = server.nexus_oauth_state()
+            assert shown["signed_in"] and shown["name"] == "TestAccount" and shown["is_premium"]
+            assert shown["limits"] == {"daily_remaining": 900, "hourly_remaining": 50}
+
+
+def test_the_allowance_is_not_carried_over_to_another_account(monkeypatch, rsa_key):
+    from backend import server
+    monkeypatch.setattr(nexus, "_limits", {"daily_remaining": "3"})
+    token = sign_jwt(claims_for(), rsa_key)
+    monkeypatch.setattr(oauth, "_post_form",
+                        lambda *a, **k: {"access_token": token, "expires_in": 21600})
+    state = _query(oauth.begin())["state"]
+    assert server.nexus_oauth_callback("code", state, "").status_code == 200
+    assert server.nexus_oauth_state()["limits"] == {}
+    nexus._limits["daily_remaining"] = "3"
+    server.nexus_oauth_signout()
+    assert server.nexus_oauth_state()["limits"] == {}
