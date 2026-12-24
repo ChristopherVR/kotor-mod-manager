@@ -245,6 +245,85 @@ def test_callback_without_a_pending_sign_in_is_refused():
         oauth.complete("code", "anything")
 
 
+def _no_swap(monkeypatch):
+    monkeypatch.setattr(oauth, "_post_form", lambda *a, **k: pytest.fail("must not swap"))
+
+
+def test_callback_after_the_timeout_is_refused(monkeypatch):
+    # Nothing polled flow_status: the callback has to notice by itself.
+    _no_swap(monkeypatch)
+    state = _query(oauth.begin())["state"]
+    oauth._pending["started"] -= oauth._FLOW_TIMEOUT + 1
+    with pytest.raises(oauth.NexusOAuthError, match="too long"):
+        oauth.complete("code", state)
+    assert not oauth.signed_in()
+    assert oauth.flow_status() == {"status": "error", "error": "timed_out"}
+
+
+def test_callback_after_cancelling_is_refused(monkeypatch):
+    _no_swap(monkeypatch)
+    state = _query(oauth.begin())["state"]
+    oauth.cancel()
+    with pytest.raises(oauth.NexusOAuthError, match="out of date"):
+        oauth.complete("code", state)
+    assert oauth.flow_status() == {"status": "cancelled"}
+
+
+def test_callback_of_a_replaced_sign_in_leaves_the_new_one_waiting(monkeypatch):
+    _no_swap(monkeypatch)
+    old = _query(oauth.begin())["state"]
+    oauth.begin()
+    for error in ("", "access_denied"):
+        with pytest.raises(oauth.NexusOAuthError, match="out of date"):
+            oauth.complete("code", old, error)
+    assert oauth.flow_status() == {"status": "waiting"}
+
+
+def _age_out():
+    oauth._pending["started"] -= oauth._FLOW_TIMEOUT + 1
+
+
+@pytest.mark.parametrize("meanwhile, status", [
+    (oauth.cancel, "cancelled"),
+    (oauth.begin, "waiting"),
+    (oauth.sign_out, "idle"),
+    (_age_out, "error"),
+])
+def test_a_sign_in_ended_during_the_token_swap_is_not_saved(monkeypatch, rsa_key, clean,
+                                                            meanwhile, status):
+    token = sign_jwt(claims_for(), rsa_key)
+    revoked = []
+
+    def swap(url, fields, timeout=20):
+        if url == oauth.REVOKE_URL:
+            revoked.append(fields["token"])
+            return {}
+        meanwhile()
+        return {"access_token": token, "refresh_token": "rt-late", "expires_in": 21600}
+    monkeypatch.setattr(oauth, "_post_form", swap)
+    state = _query(oauth.begin())["state"]
+    with pytest.raises(oauth.NexusOAuthError):
+        oauth.complete("code", state)
+    assert not oauth.signed_in() and not clean.store
+    assert oauth.flow_status()["status"] == status
+    assert revoked == ["rt-late"]
+
+
+def test_a_callback_cannot_be_replayed(monkeypatch, rsa_key):
+    token = sign_jwt(claims_for(), rsa_key)
+    state = _query(oauth.begin())["state"]
+
+    def swap(url, fields, timeout=20):
+        with pytest.raises(oauth.NexusOAuthError, match="out of date"):
+            oauth.complete("code", state)
+        return {"access_token": token, "refresh_token": "rt-1", "expires_in": 21600}
+    monkeypatch.setattr(oauth, "_post_form", swap)
+    oauth.complete("code", state)
+    assert oauth.signed_in()
+    with pytest.raises(oauth.NexusOAuthError, match="out of date"):
+        oauth.complete("code", state)
+
+
 def test_declining_on_nexus_ends_the_sign_in(monkeypatch):
     url = oauth.begin()
     with pytest.raises(oauth.NexusOAuthError):

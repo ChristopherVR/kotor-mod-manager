@@ -292,7 +292,9 @@ def verify_jwt(token: str, keys: Optional[list] = None) -> dict:
 
 _lock = threading.RLock()
 _flow: dict = {"status": "idle"}   # idle | waiting | done | error | cancelled
-_pending: dict = {}                # state, verifier, redirect_uri, client_id, started
+# The one sign-in that may still complete: state, verifier, redirect_uri,
+# client_id, started, and `used` once its callback has arrived.
+_pending: dict = {}
 
 
 def begin() -> str:
@@ -331,19 +333,36 @@ def cancel() -> None:
 def flow_status() -> dict:
     """Where the current sign-in is, for the UI to poll."""
     with _lock:
-        if (_flow.get("status") == "waiting" and _pending
-                and time.time() - _pending["started"] > _FLOW_TIMEOUT):
-            _pending.clear()
-            _flow.clear()
-            _flow.update(status="error", error="timed_out")
+        if _flow.get("status") == "waiting" and _pending and _expired(_pending):
+            _fail(_pending["state"], "timed_out")
         return dict(_flow)
 
 
-def _fail(error: str) -> None:
+def _expired(pending: dict) -> bool:
+    # A clock set back during the sign-in counts as expired too.
+    return not 0 <= time.time() - pending["started"] <= _FLOW_TIMEOUT
+
+
+def _is_current(state: str) -> bool:
+    """Whether `state` belongs to the sign-in still being waited for, which a
+    cancel, a sign-out or a newer sign-in replaces. Call with _lock held."""
+    expected = _pending.get("state", "")
+    return bool(expected and state) and hmac.compare_digest(
+        expected.encode("utf-8"), state.encode("utf-8"))
+
+
+def _fail(state: str, error: str) -> None:
+    """End the sign-in `state` with an error, unless it is no longer the current one."""
     with _lock:
+        if not _is_current(state):
+            return
         _pending.clear()
         _flow.clear()
         _flow.update(status="error", error=error)
+
+
+_OUT_OF_DATE = "This sign-in link is out of date. Start again from the app."
+_TIMED_OUT = "This sign-in took too long. Start again from the app."
 
 
 def complete(code: str, state: str, error: str = "") -> dict:
@@ -354,18 +373,22 @@ def complete(code: str, state: str, error: str = "") -> dict:
     swap fails, or the token does not verify.
     """
     with _lock:
+        if not _is_current(state) or _pending.get("used"):
+            # Not our sign-in (an old tab, a repeat visit, or a forged link). A
+            # real pending sign-in is left alone.
+            raise NexusOAuthError(_OUT_OF_DATE)
+        if _expired(_pending):
+            _fail(state, "timed_out")
+            raise NexusOAuthError(_TIMED_OUT)
+        _pending["used"] = True
         pending = dict(_pending)
-    expected = pending.get("state", "")
-    if not expected or not state or not hmac.compare_digest(expected, state):
-        # Not our sign-in (an old tab, or a forged link). A real pending sign-in
-        # is left alone.
-        raise NexusOAuthError("This sign-in link is out of date. Start again from the app.")
     if error:
-        _fail("denied" if error == "access_denied" else error)
+        _fail(state, "denied" if error == "access_denied" else error)
         raise NexusOAuthError("Sign-in was cancelled on Nexus Mods.")
     if not code:
-        _fail("no_code")
+        _fail(state, "no_code")
         raise NexusOAuthError("Nexus Mods did not send a sign-in code.")
+    tokens: dict = {}
     try:
         tokens = _token_request({
             "grant_type": "authorization_code",
@@ -375,15 +398,23 @@ def complete(code: str, state: str, error: str = "") -> dict:
             "code": code,
             "code_verifier": pending["verifier"],
         })
-        account = _store_tokens(tokens)
+        account = _account_from(tokens, _load())
     except NexusOAuthError as e:
-        _fail(str(e))
+        _fail(state, str(e))
         raise
+    # The swap above takes a moment. Only keep its result if this sign-in was not
+    # cancelled, replaced or timed out meanwhile; checked and saved in one step.
     with _lock:
-        _pending.clear()
-        _flow.clear()
-        _flow.update(status="done", name=account.get("name", ""))
-    return account
+        current = _is_current(state)
+        if current and not _expired(_pending):
+            _save(account)
+            _pending.clear()
+            _flow.clear()
+            _flow.update(status="done", name=account.get("name", ""))
+            return account
+        _fail(state, "timed_out")
+    _revoke(tokens, pending["client_id"])
+    raise NexusOAuthError(_TIMED_OUT if current else _OUT_OF_DATE)
 
 
 # ---------------------------------------------------------------------------
@@ -499,13 +530,6 @@ def _load() -> Optional[dict]:
     return _cache
 
 
-def _store_tokens(tokens: dict) -> dict:
-    with _lock:
-        account = _account_from(tokens, _load())
-        _save(account)
-        return account
-
-
 # ---------------------------------------------------------------------------
 # Using the sign-in
 # ---------------------------------------------------------------------------
@@ -567,10 +591,16 @@ def sign_out() -> None:
         _pending.clear()
         _flow.clear()
         _flow["status"] = "idle"
-    cid = client_id()
-    if data and cid:
-        token = data.get("refresh_token") or data.get("access_token")
-        try:
-            _post_form(REVOKE_URL, {"token": token, "client_id": cid}, timeout=8)
-        except Exception:
-            pass  # Best effort: the local copy is gone either way.
+    if data:
+        _revoke(data, client_id())
+
+
+def _revoke(tokens: dict, cid: str) -> None:
+    """Ask Nexus to cancel tokens the app is not keeping."""
+    token = tokens.get("refresh_token") or tokens.get("access_token")
+    if not token or not cid:
+        return
+    try:
+        _post_form(REVOKE_URL, {"token": token, "client_id": cid}, timeout=8)
+    except Exception:
+        pass  # Best effort: the app has no copy left either way.

@@ -25,7 +25,7 @@ The port never changes. The desktop app always starts its local backend on
 | Step | What the app does |
 | --- | --- |
 | Authorize | Opens `https://users.nexusmods.com/oauth/authorize` in the player's browser with `client_id`, `response_type=code`, `scope=` (empty), `redirect_uri`, a random `state`, `code_challenge_method=S256` and `code_challenge`. |
-| Callback | The app's local backend already listens on `127.0.0.1:8756`, so the callback is a route on it. The guide recommends this kind of local listener for desktop apps. The `state` is checked before anything else. |
+| Callback | The app's local backend already listens on `127.0.0.1:8756`, so the callback is a route on it. The guide recommends this kind of local listener for desktop apps. The `state` is checked before anything else. A sign-in must finish within 10 minutes, and the callback itself enforces that. Its `state` works once, and only while it is the current sign-in: one that was cancelled, timed out or replaced by a newer one is refused, even if the token swap was already under way, and any tokens it obtained are revoked instead of saved. |
 | Token | POSTs `grant_type=authorization_code`, `redirect_uri`, `scope`, `client_id`, `code` and `code_verifier` to `https://users.nexusmods.com/oauth/token`. |
 | Verify | Checks the access token's RS256 signature against the Nexus public key from the guide and the keys at `/oauth/discovery/keys`, then reads `user.username` and `user.membership_roles` from it. |
 | API calls | Every v1 request sends `Authorization: Bearer <access token>` along with the `Application-Name` and `Application-Version` headers. |
