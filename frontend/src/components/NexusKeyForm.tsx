@@ -11,6 +11,14 @@ const FAILURES = [
   "certificate", "connection", "nexus_unavailable",
 ];
 
+// Nexus could not be asked, which says nothing about the key itself.
+const TEMPORARY = ["rate_limited", "certificate", "connection", "nexus_unavailable"];
+
+/** Whether the saved key counts as set up: accepted, or only not checked yet. */
+export function keyUsable(v: NexusValidation): boolean {
+  return v.ok || TEMPORARY.includes(v.error ?? "");
+}
+
 function failureKey(v: NexusValidation): string {
   return v.error && FAILURES.includes(v.error)
     ? `settings.nexus.error.${v.error}`
