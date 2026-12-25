@@ -10,7 +10,7 @@ import sys
 
 import pytest
 
-from installer.detector import InstallMethod, _long, detect, walk_files
+from installer.detector import InstallMethod, ModTree, _long, detect
 
 
 def _deep_mod(tmp_path, depth=3, folder="A Rather Long Mod Folder Name For KOTOR Robes"):
@@ -36,7 +36,7 @@ def test_files_past_max_path_are_still_found(tmp_path):
     leaf = _deep_mod(tmp_path)
     if sys.platform == "win32":  # pytest's temp dir is shorter on Linux
         assert len(str(leaf)) > 200  # the case we care about
-    found = {rel.name for _abs, rel in walk_files(tmp_path)}
+    found = {p.name for p, _parts in ModTree(tmp_path).files}
     assert "PMBI55.tga" in found
     assert "g_a_jedirobe06.uti" in found
 
@@ -50,11 +50,11 @@ def test_a_deeply_nested_mod_is_installable_not_manual(tmp_path):
     assert "Override/g_a_jedirobe06.uti" in dests
 
 
-def test_walk_files_returns_usable_relative_paths(tmp_path):
+def test_the_listing_has_usable_paths(tmp_path):
     _deep_mod(tmp_path, depth=2)
-    for abs_path, rel in walk_files(tmp_path):
-        assert not str(rel).startswith("\\\\?\\")
-        assert abs_path.name == rel.name
+    for path, parts in ModTree(tmp_path).files:
+        assert not str(path).startswith("\\\\?\\")
+        assert path.relative_to(tmp_path).parts == parts
 
 
 def _os_handles_long_paths(path) -> bool:
@@ -87,7 +87,7 @@ def test_plain_rglob_would_have_missed_it(tmp_path):
     target = leaf / "PMBI55.tga"
     assert len(str(target)) > 260, "fixture failed to cross MAX_PATH"
 
-    walked = {rel.name for _a, rel in walk_files(tmp_path)}
+    walked = {p.name for p, _parts in ModTree(tmp_path).files}
     assert "PMBI55.tga" in walked
 
     if _os_handles_long_paths(target):

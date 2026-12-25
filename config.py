@@ -40,7 +40,9 @@ DEFAULTS = {
     # User-added mod builds (on top of the four built-in ones). Each is a named
     # guide page we scrape just like the built-ins:
     # {key, label, game ("KOTOR1"|"KOTOR2"), url}. Lets players plug in any
-    # neocities-style build guide without a code change.
+    # neocities-style build guide without a code change. A build can also start
+    # from the official ones and carry the player's own mods and install choices;
+    # installer/build_plan.py describes those fields.
     "custom_builds": [],
     # The website mod build guides are scraped from. Public today (no login),
     # but the username is stored here (and the password in the OS keyring) so a
@@ -223,13 +225,23 @@ def get_custom_build(key: str, cfg: dict | None = None) -> dict | None:
     return None
 
 
-def add_custom_build(label: str, game: str, url: str) -> dict:
+def add_custom_build(label: str, game: str, url: str = "", **recipe) -> dict:
+    """recipe: sources, added, removed and rules (see installer/build_plan.py)."""
     cfg = load()
     builds = cfg.setdefault("custom_builds", [])
     build = {"key": f"custom_{uuid.uuid4().hex[:10]}", "label": label,
-             "game": game, "url": url}
+             "game": game, "url": url, **recipe}
     builds.append(build)
     save(cfg)
+    return build
+
+
+def update_custom_build(key: str, **changes) -> dict | None:
+    cfg = load()
+    build = get_custom_build(key, cfg)
+    if build:
+        build.update(changes)
+        save(cfg)
     return build
 
 

@@ -30,8 +30,12 @@ import config as cfg
 from backend import security
 from backend.models import (
     ActiveProfileRequest,
+    AddBuildModRequest,
     AddBuildRequest,
+    BuildModRequest,
+    BuildModRulesRequest,
     ConfirmAnswer,
+    ImportBuildRequest,
     LoginRequest,
     NxmRequest,
     SourceSiteRequest,
@@ -42,13 +46,16 @@ from backend.models import (
     SettingsModel,
     StartInstallRequest,
     build_mod_to_dict,
+    needs_deadlystream,
     pipeline_mod_to_dict,
 )
-from installer import screen_size
+from installer import build_plan, screen_size
 from installer._version import __version__
 from installer.config_loader import find_system_holopatcher
 from installer.pipeline import ModStatus, Pipeline
-from scraper.build_scraper import BUILD_GAME, BUILD_URLS, BuildMod, scrape_build
+from installer.mod_ids import current_id
+from scraper.build_scraper import (BUILD_GAME, BUILD_URLS, BuildMod, _make_ids_unique,
+                                   scrape_build)
 from scraper.deadlystream import AuthError, DeadlyStreamClient
 
 BUILD_LABELS = {
@@ -66,12 +73,14 @@ def _all_builds() -> list[dict]:
          "custom": False, "url": BUILD_URLS[k]}
         for k in BUILD_URLS
     ]
-    custom = [
-        {"key": b["key"], "label": b["label"], "game": b["game"],
-         "custom": True, "url": b["url"]}
-        for b in cfg.get_custom_builds()
-    ]
-    return builtin + custom
+    return builtin + [_custom_build_dict(b) for b in cfg.get_custom_builds()]
+
+
+def _custom_build_dict(b: dict) -> dict:
+    return {"key": b["key"], "label": b["label"], "game": b["game"], "custom": True,
+            "url": b.get("url", ""), "sources": b.get("sources") or [],
+            "added": [a["id"] for a in b.get("added") or []],
+            "removed": b.get("removed") or [], "rules": b.get("rules") or {}}
 
 
 def _resolve_build_game(build_key: str) -> str:
@@ -254,16 +263,128 @@ def builds() -> dict:
 
 @app.post("/api/builds")
 def add_build(req: AddBuildRequest) -> dict:
-    """Add a user-defined build from a guide URL (scraped like the built-ins)."""
+    """Add the player's own build: from a guide page, from official builds, from
+    both, or empty for them to fill."""
     if req.game not in ("KOTOR1", "KOTOR2"):
         return JSONResponse(status_code=400, content={"ok": False, "error": "invalid_game"})
     url = req.url.strip()
-    if not (url.startswith("http://") or url.startswith("https://")):
+    if url and not (url.startswith("http://") or url.startswith("https://")):
         return JSONResponse(status_code=400, content={"ok": False, "error": "invalid_url"})
+    if any(BUILD_GAME.get(k) != req.game for k in req.sources):
+        return JSONResponse(status_code=400, content={"ok": False, "error": "invalid_source"})
     label = req.label.strip() or url
-    build = cfg.add_custom_build(label, req.game, url)
-    return {"ok": True, "build": {"key": build["key"], "label": build["label"],
-                                  "game": build["game"], "custom": True, "url": build["url"]}}
+    if not label:
+        return JSONResponse(status_code=400, content={"ok": False, "error": "name_required"})
+    build = cfg.add_custom_build(label, req.game, url, sources=list(dict.fromkeys(req.sources)))
+    return {"ok": True, "build": _custom_build_dict(build)}
+
+
+# Before /api/builds/{build_key}/..., which would take "import" for a key.
+@app.post("/api/builds/import")
+def import_build(req: ImportBuildRequest) -> dict:
+    """Add a build from a file another player shared."""
+    try:
+        recipe = build_plan.read_file(Path(req.path))
+    except build_plan.BuildError as e:
+        return _build_error(e)
+    build = cfg.add_custom_build(**recipe)
+    missing = [a["name"] for a in recipe["added"] if not a["url"]]
+    return {"ok": True, "build": _custom_build_dict(build), "missing_files": missing}
+
+
+def _build_error(e: "build_plan.BuildError"):
+    return JSONResponse(status_code=400, content={"ok": False, "error": e.code, "message": str(e)})
+
+
+def _own_build(build_key: str) -> dict:
+    """A custom build the player may edit. Not while installing: the running
+    install would go on with the old list."""
+    build = cfg.get_custom_build(build_key)
+    if not build:
+        raise build_plan.BuildError("unknown_build", "That is not one of your own builds.")
+    if state.pipeline and state.pipeline.is_running:
+        raise build_plan.BuildError("install_running", "Wait for the install to finish first.")
+    return build
+
+
+@app.post("/api/builds/{build_key}/mods/add")
+def add_build_mod(build_key: str, req: AddBuildModRequest) -> dict:
+    try:
+        build = _own_build(build_key)
+        present = {m.file_id for m in _build_mods(build_key)[0]}
+        removed = build.get("removed") or []
+        added = build.get("added") or []
+        item = build_plan.new_mod(req.url, req.name, req.after, present)
+        if item["id"] in removed and item["id"].isdigit():
+            # They took this very mod out before, so put it back where it belongs.
+            removed = [r for r in removed if r != item["id"]]
+        else:
+            added = [*added, item]
+        cfg.update_custom_build(build_key, added=added, removed=removed)
+    except build_plan.BuildError as e:
+        return _build_error(e)
+    except Exception as e:
+        return JSONResponse(status_code=502, content={"ok": False, "error": f"Scrape failed: {e}"})
+    return {"ok": True, "file_id": item["id"], "name": item["name"]}
+
+
+@app.post("/api/builds/{build_key}/mods/remove")
+def remove_build_mod(build_key: str, req: BuildModRequest) -> dict:
+    """Take a mod out of a build. Nothing is uninstalled."""
+    try:
+        build = _own_build(build_key)
+    except build_plan.BuildError as e:
+        return _build_error(e)
+    added = build.get("added") or []
+    kept = [a for a in added if a["id"] != req.file_id]
+    removed = build.get("removed") or []
+    if len(kept) == len(added) and req.file_id not in removed:
+        removed = [*removed, req.file_id]
+    rules = {k: v for k, v in (build.get("rules") or {}).items() if k != req.file_id}
+    cfg.update_custom_build(build_key, added=kept, removed=removed, rules=rules)
+    return {"ok": True}
+
+
+@app.post("/api/builds/{build_key}/mods/restore")
+def restore_build_mods(build_key: str) -> dict:
+    """Put back every mod the player took out of a build."""
+    try:
+        _own_build(build_key)
+    except build_plan.BuildError as e:
+        return _build_error(e)
+    cfg.update_custom_build(build_key, removed=[])
+    return {"ok": True}
+
+
+@app.post("/api/builds/{build_key}/mods/rules")
+def set_build_mod_rules(build_key: str, req: BuildModRulesRequest) -> dict:
+    """The player's own install choices for one mod."""
+    try:
+        build = _own_build(build_key)
+    except build_plan.BuildError as e:
+        return _build_error(e)
+    rules = {k: v for k, v in (build.get("rules") or {}).items() if k != req.file_id}
+    own = build_plan.clean_rules(req.rules)
+    if own:
+        rules[req.file_id] = own
+    cfg.update_custom_build(build_key, rules=rules)
+    return {"ok": True, "rules": own}
+
+
+@app.post("/api/builds/{build_key}/export")
+def export_build(build_key: str) -> dict:
+    """Save a build to the downloads folder as a file to share, and show it."""
+    from backend.fsutil import reveal_path
+    build = cfg.get_custom_build(build_key)
+    if not build:
+        return JSONResponse(status_code=404, content={"ok": False, "error": "unknown_build"})
+    try:
+        path = build_plan.export_file(build, cfg.download_dir())
+    except OSError as e:
+        return JSONResponse(status_code=500, content={"ok": False, "error": "export_failed",
+                                                      "message": str(e)})
+    reveal_path(path, select=True)
+    return {"ok": True, "path": str(path)}
 
 
 @app.delete("/api/builds/{build_key}")
@@ -852,9 +973,60 @@ def _cached_build_mods(build_key: str) -> "list | None":
     if any("patch_urls" not in m for m in entry):
         return None  # pre-patch-link scraper could have saved the patch as the main mod
     try:
-        return [BuildMod(**m) for m in entry]
+        mods = [BuildMod(**m) for m in entry]
     except (TypeError, ValueError):
         return None   # cache written by an older version - refetch
+    # Lists saved before mods had lasting ids: these can be worked out offline.
+    for m in mods:
+        m.file_id = current_id(m.file_id, m.name)
+    _make_ids_unique(mods)
+    return mods
+
+
+def _source_mods(build_key: str, refresh: bool, notes: list) -> "tuple[list, bool]":
+    """(mods, from cache) of one guide page: an official build, or a custom
+    build's own page."""
+    from dataclasses import asdict
+    if not refresh:
+        cached = _cached_build_mods(build_key)
+        if cached is not None:
+            return cached, True
+    custom = None if build_key in BUILD_URLS else cfg.get_custom_build(build_key)
+    try:
+        mods = (scrape_build(build_key, url=custom["url"], game=custom["game"], notes=notes)
+                if custom else scrape_build(build_key))
+    except Exception:
+        # A refresh that fails should not lose a list the player already had.
+        stale = _cached_build_mods(build_key)
+        if stale:
+            return stale, True
+        raise
+    if not mods:
+        notes.append("No mods were found on that page.")
+    _write_json_cache(_BUILD_LIST_CACHE, build_key, [asdict(m) for m in mods])
+    from installer.build_overrides import unmatched_rules
+    lost = unmatched_rules(build_key, [m.file_id for m in mods])
+    if lost:
+        notes.append(f"The guide has changed: {len(lost)} mod(s) the app has special "
+                     f"instructions for are no longer on it under the same name "
+                     f"({', '.join(lost[:5])}).")
+    return mods, False
+
+
+def _build_mods(build_key: str, refresh: bool = False) -> "tuple[list, bool, list]":
+    """(mods, from cache, notes for the player) of any build."""
+    notes: list = []
+    if build_key in BUILD_URLS:
+        return (*_source_mods(build_key, refresh, notes), notes)
+    cached = []
+
+    def load(key: str) -> list:
+        mods, from_cache = _source_mods(key, refresh, notes)
+        cached.append(from_cache)
+        return mods
+
+    mods = build_plan.resolve(cfg.get_custom_build(build_key), load)
+    return mods, bool(cached) and all(cached), notes
 
 
 @app.post("/api/builds/{build_key}/load")
@@ -870,27 +1042,13 @@ def load_build(build_key: str, profile: str = "", refresh: bool = False) -> dict
     if build_key not in BUILD_URLS and not custom:
         return JSONResponse(status_code=404, content={"ok": False, "error": "Unknown build"})
 
-    from dataclasses import asdict
-
-    mods = None if refresh else _cached_build_mods(build_key)
-    from_cache = mods is not None
-    if mods is None:
-        try:
-            if custom:
-                mods = scrape_build(build_key, url=custom["url"], game=custom["game"])
-            else:
-                mods = scrape_build(build_key)
-        except Exception as e:
-            # A refresh that fails should not lose a list the player already had.
-            stale = _cached_build_mods(build_key)
-            if stale:
-                mods, from_cache = stale, True
-            else:
-                return JSONResponse(status_code=502,
-                                    content={"ok": False, "error": f"Scrape failed: {e}"})
-        else:
-            _write_json_cache(_BUILD_LIST_CACHE, build_key,
-                              [asdict(m) for m in mods])
+    try:
+        mods, from_cache, notes = _build_mods(build_key, refresh)
+    except Exception as e:
+        return JSONResponse(status_code=502,
+                            content={"ok": False, "error": f"Scrape failed: {e}"})
+    for note in notes:
+        state.hub.publish({"type": "log", "message": note, "tag": "warning"})
     state.loaded_mods[build_key] = mods
     state.current_build = build_key
 
@@ -898,10 +1056,9 @@ def load_build(build_key: str, profile: str = "", refresh: bool = False) -> dict
     # player already has. source_ref is the file_id set at install time.
     try:
         from installer import mod_manager as mm
-        game = _resolve_build_game(build_key)
-        scope = profile if (profile and cfg.get_profile(profile)) else game
-        manifest = mm.load_manifest(scope)
-        installed_refs = {m.source_ref for m in manifest.mods if m.source_type == "build"}
+        prof = _profile_for(build_key, profile)
+        scope = prof["id"] if prof else _resolve_build_game(build_key)
+        installed_refs = {m.source_ref for m in mm.load_manifest(scope).mods}
     except Exception:
         installed_refs = set()
 
@@ -909,8 +1066,17 @@ def load_build(build_key: str, profile: str = "", refresh: bool = False) -> dict
         "ok": True,
         "build_key": build_key,
         "from_cache": from_cache,
-        "mods": [{**build_mod_to_dict(m), "installed": m.file_id in installed_refs} for m in mods],
+        "mods": [{**build_mod_to_dict(m), "installed": m.file_id in installed_refs or m.url in installed_refs,
+                  "needs_login": needs_deadlystream(m)} for m in mods],
+        "notes": notes,
     }
+
+
+def _profile_for(build_key: str, profile: str) -> "dict | None":
+    """The copy of the game to use: the player's active one, if it is the game
+    this build is for."""
+    prof = cfg.get_profile(profile) if profile else None
+    return prof if prof and prof.get("game") == _resolve_build_game(build_key) else None
 
 
 @app.get("/api/credentials")
@@ -982,9 +1148,6 @@ def install_start(req: StartInstallRequest) -> dict:
     mods = state.loaded_mods.get(req.build_key)
     if not mods:
         return JSONResponse(status_code=400, content={"ok": False, "error": "Load the mod list first"})
-    if not state.client._logged_in:
-        return JSONResponse(status_code=401, content={"ok": False, "error": "Not logged in"})
-
     # Honour a user selection (toggled-off mods are skipped).
     if req.selected_file_ids is not None:
         chosen = set(req.selected_file_ids)
@@ -992,15 +1155,16 @@ def install_start(req: StartInstallRequest) -> dict:
         if not mods:
             return JSONResponse(status_code=400, content={"ok": False, "error": "No mods selected"})
 
+    if not state.client._logged_in and any(needs_deadlystream(m) for m in mods):
+        return JSONResponse(status_code=401, content={"ok": False, "error": "Not logged in"})
+
     game = _resolve_build_game(req.build_key)
     # Resolve the target install: a chosen profile, else the game default.
-    scope = game
-    if req.profile:
-        prof = cfg.get_profile(req.profile)
-        if prof:
-            scope = req.profile
-            if not req.game_path:
-                req.game_path = prof.get("path", "")
+    prof = _profile_for(req.build_key, req.profile)
+    scope = prof["id"] if prof else game
+    picked = req.game_path          # a folder the player chose just now
+    if prof and not req.game_path:
+        req.game_path = prof.get("path", "")
     game_path = state.game_path_for(req.build_key, req.game_path)
     if not game_path or not game_path.exists():
         return JSONResponse(
@@ -1020,10 +1184,9 @@ def install_start(req: StartInstallRequest) -> dict:
     conf = cfg.load()
     dl_dir = Path(conf.get("download_dir") or (Path.home() / "Downloads" / "KOTOR_Mods"))
 
-    # Persist a game_path override into settings for convenience.
-    if req.game_path and scope == game:
-        key = "kotor1_path" if game == "KOTOR1" else "kotor2_path"
-        conf[key] = req.game_path
+    # Remember a folder the player picked, for the copy of the game it is for.
+    if picked and not cfg.update_profile(scope, path=picked):
+        conf["kotor1_path" if game == "KOTOR1" else "kotor2_path"] = picked
         cfg.save(conf)
 
     hub = state.hub

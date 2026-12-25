@@ -52,9 +52,11 @@ def test_a_block_already_covered_is_not_duplicated():
 
 
 def test_entries_are_keyed_the_way_the_curated_rules_expect():
-    """build_overrides.py keys non-DeadlyStream mods on their page position."""
+    """build_overrides.py keys non-DeadlyStream mods on their name, so an entry
+    added to the guide cannot move a rule onto another mod."""
     out = _scrape_other_hosts(_soup(), "KOTOR1", "k1_spoilerfree", claimed={1})
-    assert [m.file_id for m in out] == ["guide:2", "guide:3", "guide:4"]
+    assert [m.file_id for m in out] == [
+        "guide:ultimate-taris", "guide:senni-vek", "guide:ultimate-korriban-high-resolution"]
 
 
 def test_the_host_is_recorded_for_each():

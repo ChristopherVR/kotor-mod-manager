@@ -24,9 +24,9 @@ parser produced. Anything the guide leaves to player taste (robe colour, neck
 style) is set to the guide's own stated recommendation, and anything the guide
 does not state is left alone rather than guessed at.
 
-Keys are DeadlyStream file ids. Mods hosted elsewhere use "guide:<n>", where <n>
-is the mod's position in the build page, so they can carry rules even though the
-app cannot download them automatically yet.
+Keys are DeadlyStream file ids. Mods hosted elsewhere use "guide:<name>" (see
+installer/mod_ids.py), so a rule only ever applies to the mod it names, wherever
+the guide moves it. The [n] comments are positions at the time of writing.
 
 Source: https://kotor.neocities.org/modding/mod_builds/k1/spoiler-free
 """
@@ -188,18 +188,18 @@ K1_SPOILERFREE: dict[str, dict] = {
     # -- Layer 2: area texture packs (Nexus-hosted) ------------------------
     # All of these want the .tpc variant, not .tga.
 
-    "guide:9":  {"layer": LAYER_AREA, "download_only": ["tpc"], "requires_patch": True,
+    "guide:ultimate-korriban-high-resolution":  {"layer": LAYER_AREA, "download_only": ["tpc"], "requires_patch": True,
                  "note": "Download the .tpc variant. The 'requires Kexikus's "
                          "skyboxes' warning is fine - HQ Skyboxes II is installed later."},
-    "guide:10": {"layer": LAYER_AREA, "download_only": ["tpc"]},
-    "guide:11": {"layer": LAYER_AREA, "download_only": ["tpc"]},
-    "guide:12": {"layer": LAYER_AREA, "download_only": ["tpc"]},
-    "guide:13": {"layer": LAYER_AREA, "download_only": ["tpc"]},
-    "guide:14": {"layer": LAYER_AREA, "download_only": ["tpc"]},
+    "guide:ultimate-kashyyyk-high-resolution": {"layer": LAYER_AREA, "download_only": ["tpc"]},
+    "guide:ultimate-tatooine-high-resolution": {"layer": LAYER_AREA, "download_only": ["tpc"]},
+    "guide:ultimate-dantooine-high-resolution": {"layer": LAYER_AREA, "download_only": ["tpc"]},
+    "guide:ultimate-endar-spire-plus": {"layer": LAYER_AREA, "download_only": ["tpc"]},
+    "guide:ultimate-manaan-high-resolution": {"layer": LAYER_AREA, "download_only": ["tpc"]},
 
     # [15] Ultimate Taris - two files must go before the copy, and the guide
     # notes visual bugs unless Quanon's Taris reskin (entry 91) is also used.
-    "guide:15": {
+    "guide:ultimate-taris-high-resolution": {
         "layer": LAYER_AREA,
         "download_only": ["tpc"],
         "pre_install_delete": ["LSI_win01.tpc", "LSI_box01.tpc"],
@@ -207,20 +207,20 @@ K1_SPOILERFREE: dict[str, dict] = {
     },
 
     # [16] Ultimate Character Overhaul - 2x .tpc build, patches come later (176).
-    "guide:16": {
+    "guide:ultimate-character-overhaul": {
         "layer": LAYER_AREA,
         "download_variant": ["2x", "tpc"],
         "note": "Main package only - the UCO compatibility patches are entry 176.",
     },
 
-    "guide:17": {
+    "guide:ultimate-unknown-world-high-resolution": {
         "layer": LAYER_AREA,
         "download_only": ["tpc"],
         "pre_install_delete": ["LUN_blst01.tpc", "LUN_blst02.tpc"],
     },
 
-    "guide:18": {"layer": LAYER_AREA, "note": "Download and install both files."},
-    "guide:19": {"layer": LAYER_AREA},
+    "guide:korriban-sith-art": {"layer": LAYER_AREA, "note": "Download and install both files."},
+    "guide:deadeye-duncan-on-manaan": {"layer": LAYER_AREA},
 
     # -- Layer 3-4: NPC and player cosmetics -------------------------------
 
@@ -238,7 +238,7 @@ K1_SPOILERFREE: dict[str, dict] = {
     "1738": {"layer": LAYER_PC},
     "1762": {"layer": LAYER_PC, "namespace_preferences": ["upscale"]},
 
-    "guide:28": {"layer": LAYER_NPC,
+    "guide:high-poly-grenades": {"layer": LAYER_NPC,
                  "note": "Required by Grenades and Mines HD (entry 122)."},
 
     # [29] Readme is wrong; copy the Creatures folder, previews excluded.
@@ -267,7 +267,7 @@ K1_SPOILERFREE: dict[str, dict] = {
              "file_except": ["optional"]},
 
     "1480": {"layer": LAYER_NPC},
-    "guide:39": {"layer": LAYER_NPC},
+    "guide:calo-nord-recolor": {"layer": LAYER_NPC},
 
     # -- Layer 5: antagonists ---------------------------------------------
 
@@ -287,7 +287,7 @@ K1_SPOILERFREE: dict[str, dict] = {
     "2350": {"layer": LAYER_ANTAGONIST, "rename_base_copies": "PMBJ01"},
     "2164": {"layer": LAYER_ANTAGONIST},
     "1962": {"layer": LAYER_ANTAGONIST},
-    "guide:45": {"layer": LAYER_UI_COSMETIC},
+    "guide:random-hd-ui-elements": {"layer": LAYER_UI_COSMETIC},
     "1213": {"layer": LAYER_PC, "download_variant": ["v2"], "file_except": ["V1 Looks"]},
 
     # -- Layer 6: clothing --------------------------------------------------
@@ -300,7 +300,7 @@ K1_SPOILERFREE: dict[str, dict] = {
         "rename_copies": [("N_CommM0801", "N_CommM08.tga")],
     },
 
-    "guide:48": {"layer": LAYER_CLOTHING, "requires_patch": True},
+    "guide:jao": {"layer": LAYER_CLOTHING, "requires_patch": True},
     "702": {"layer": LAYER_NPC},
 
     # [50] K1CP-compatible option. The Uthar/Yuthura alternate outfits are an
@@ -397,7 +397,7 @@ K1_SPOILERFREE: dict[str, dict] = {
             "file_only": ["P_CandH01.tga"]},
 
     "1935": {"layer": LAYER_COMPANION},
-    "guide:79": {"layer": LAYER_COMPANION,
+    "guide:fen-s-jolee": {"layer": LAYER_COMPANION,
                  "download_ignore": ["iconic", "recolor"],
                  "file_only": ["P_joleeh01.tga", "P_joleeh01.txi"]},
 
@@ -413,7 +413,7 @@ K1_SPOILERFREE: dict[str, dict] = {
 
     # -- Layer 9-10: Ebon Hawk, skyboxes, cockpit --------------------------
 
-    "guide:85": {"layer": LAYER_HAWK,
+    "guide:vurt-s-k1-hi-res-ebon-hawk-retexture": {"layer": LAYER_HAWK,
                  "rename_copies": [("LDA_EHawk01", "M36_EHawk01.tga")]},
 
     # [86] "to override" first, then Animated Monitors overwrites it.
@@ -450,9 +450,9 @@ K1_SPOILERFREE: dict[str, dict] = {
              "note": "The version without overlays is recommended."},
 
     # [91] Taris Reskin - see K1_TARIS_RESKIN (the K1 Full build has it at 92).
-    "guide:91": K1_TARIS_RESKIN,
+    "guide:taris-reskin": K1_TARIS_RESKIN,
 
-    "guide:92": {"layer": LAYER_SKYBOX},
+    "guide:high-quality-starfields-and-nebulas": {"layer": LAYER_SKYBOX},
 
     # [93] The plain K1 archive only. All three lightmap textures go, not just
     # the endpoints of the range. Then the model-fix patch (2796).
@@ -509,7 +509,7 @@ K1_SPOILERFREE: dict[str, dict] = {
 
     "1856": {"layer": LAYER_CONTENT, "note": "English only."},
     "375":  {"layer": LAYER_CONTENT},
-    "guide:110": {"layer": LAYER_CONTENT},
+    "guide:senni-vek-restoration": {"layer": LAYER_CONTENT},
 
     # [111] Installer, then upscaled textures. The Original Necks folder only
     # applies if entry 35's original-necks option was chosen (it was not). The
@@ -528,12 +528,12 @@ K1_SPOILERFREE: dict[str, dict] = {
     "2108": {"layer": LAYER_CONTENT},
     "908":  {"layer": LAYER_CONTENT},
     "2473": {"layer": LAYER_CONTENT},
-    "guide:115": {"layer": LAYER_CONTENT, "file_only": ["dan13_dorak.dlg"],
+    "guide:jcde": {"layer": LAYER_CONTENT, "file_only": ["dan13_dorak.dlg"],
                   "note": "English only. Only dan13_dorak.dlg is installed."},
-    "guide:116": {"layer": LAYER_CONTENT},
+    "guide:j-dialogue-restoration": {"layer": LAYER_CONTENT},
     "1402": {"layer": LAYER_CONTENT,
              "note": "Incompatible with Steam Deck. Fine on desktop."},
-    "guide:118": {"layer": LAYER_CONTENT, "note": "English only."},
+    "guide:ldd": {"layer": LAYER_CONTENT, "note": "English only."},
     "1270": {"layer": LAYER_CONTENT},
     "827":  {"layer": LAYER_CONTENT},
     "2522": {"layer": LAYER_CONTENT},
@@ -541,7 +541,7 @@ K1_SPOILERFREE: dict[str, dict] = {
     # [122] The full 001-004 range, not just the endpoints.
     "2409": {
         "layer": LAYER_LATE,
-        "requires": ["guide:28"],
+        "requires": ["guide:high-poly-grenades"],
         "pre_install_delete": ["ii_trapkit_001.tga", "ii_trapkit_002.tga",
                                "ii_trapkit_003.tga", "ii_trapkit_004.tga"],
     },
@@ -553,7 +553,7 @@ K1_SPOILERFREE: dict[str, dict] = {
     "324":  {"layer": LAYER_CONTENT, "note": "English only."},
     "2214": {"layer": LAYER_CONTENT, "namespace_preferences": ["option 2", "2"],
              "note": "Guide recommends option 2."},
-    "guide:129": {"layer": LAYER_CONTENT, "note": "English only."},
+    "guide:taris-rapid-transit": {"layer": LAYER_CONTENT, "note": "English only."},
     "2739": {"layer": LAYER_CONTENT},
     "1439": {"layer": LAYER_CONTENT},
 
@@ -589,15 +589,15 @@ K1_SPOILERFREE: dict[str, dict] = {
     "1555": {"layer": LAYER_CONTENT},
     "2379": {"layer": LAYER_CONTENT, "note": "English only."},
     "1124": {"layer": LAYER_CONTENT},
-    "guide:138": {"layer": LAYER_CONTENT},
-    "guide:139": {"layer": LAYER_CONTENT},
-    "guide:140": {"layer": LAYER_CONTENT, "requires_patch": True,
+    "guide:sentinel-sneak-attack-with-multiclassing": {"layer": LAYER_CONTENT},
+    "guide:thematic-the-one": {"layer": LAYER_CONTENT},
+    "guide:sawl": {"layer": LAYER_CONTENT, "requires_patch": True,
                   "note": "Install the base mod, then copy the patch file to Override."},
     "2792": {"layer": LAYER_CONTENT},
-    "guide:142": {"layer": LAYER_CONTENT},
-    "guide:143": {"layer": LAYER_CONTENT},
+    "guide:hsi": {"layer": LAYER_CONTENT},
+    "guide:bdb": {"layer": LAYER_CONTENT},
     "1404": {"layer": LAYER_CONTENT},
-    "guide:145": {"layer": LAYER_CONTENT,
+    "guide:bendak-bounty-non-darkside-option": {"layer": LAYER_CONTENT,
                   "note": "English only. A single loose file - copy it straight to Override."},
     "1427": {"layer": LAYER_CONTENT},
     "2723": {"layer": LAYER_CONTENT,
@@ -621,15 +621,15 @@ K1_SPOILERFREE: dict[str, dict] = {
 
     "1289": {"layer": LAYER_CLOTHING},
     "1179": {"layer": LAYER_NPC},
-    "guide:153": {"layer": LAYER_CONTENT},
-    "guide:154": {"layer": LAYER_CONTENT},
-    "guide:155": {"layer": LAYER_CONTENT,
+    "guide:djc": {"layer": LAYER_CONTENT},
+    "guide:jre": {"layer": LAYER_CONTENT},
+    "guide:dodonna-s-transmission": {"layer": LAYER_CONTENT,
                   "namespace_preferences": ["Revisited"]},
-    "guide:156": {"layer": LAYER_CONTENT,
+    "guide:movie-style-endgame-holograms": {"layer": LAYER_CONTENT,
                   "note": "Crashes on MacOS and possibly Linux. Fine on Windows."},
     "1736": {"layer": LAYER_CONTENT},
-    "guide:158": {"layer": LAYER_CONTENT},
-    "guide:159": {"layer": LAYER_CONTENT},
+    "guide:movie-style-final-planet-holograms": {"layer": LAYER_CONTENT},
+    "guide:droid-unique-vo": {"layer": LAYER_CONTENT},
 
     # [160]/[161] Ajunta Pall's sword chain.
     "541": {"layer": LAYER_WEAPONS,
@@ -653,7 +653,7 @@ K1_SPOILERFREE: dict[str, dict] = {
     # [163]/[164] The blaster pair. The guide's recommended Multifire option is
     # 2 or 3, which makes "Blaster Pistol & Blaster Rifle + Critical" the
     # matching JC's Blaster Adjustment option.
-    "guide:163": {"layer": LAYER_CONTENT,
+    "guide:multifire-and-autofire-and-finesse": {"layer": LAYER_CONTENT,
                   "namespace_preferences": ["option 2", "option 3"],
                   "note": "Guide recommends option 2 or 3."},
     "2827": {
@@ -667,7 +667,7 @@ K1_SPOILERFREE: dict[str, dict] = {
 
     "312":  {"layer": LAYER_WEAPONS},
     "2231": {"layer": LAYER_WEAPONS},
-    "guide:167": {"layer": LAYER_CONTENT},
+    "guide:dtl": {"layer": LAYER_CONTENT},
     "2008": {"layer": LAYER_CONTENT, "note": "English only."},
     "681":  {"layer": LAYER_EFFECTS},
     "2321": {"layer": LAYER_CONTENT},
@@ -686,7 +686,7 @@ K1_SPOILERFREE: dict[str, dict] = {
     # Not widescreen: "install the base mod only at this point" - which is
     # automatable, so it is not left as a manual step. The HR Menu Patch is
     # excluded because it is meaningful only alongside the widescreen menus.
-    "guide:174": {
+    "guide:galaxy-map-fix-pack-and-hr-menu-patch-situational": {
         "layer": LAYER_WIDESCREEN,
         "file_except": ["HR Menu Patch"],
         "note": "Base mod only (no widescreen menus installed). If you later "
@@ -700,7 +700,7 @@ K1_SPOILERFREE: dict[str, dict] = {
     # the mods actually in this build.
     # Which patches and files to leave out depends on the mods the player has;
     # that is read from the guide's text (see _parse_companion_files).
-    "guide:176": {"layer": LAYER_PATCHES, "requires": ["guide:16"]},
+    "guide:ultimate-character-overhaul-patches": {"layer": LAYER_PATCHES, "requires": ["guide:ultimate-character-overhaul"]},
 
     # [177] and [178] follow from each other.
     "1180": {"layer": LAYER_PATCHES, **K1_REPUBLIC_SOLDIER_FIX},
@@ -715,9 +715,9 @@ K1_SPOILERFREE: dict[str, dict] = {
     # [180] The 4GB patch is done by the app, on a copy of the program file,
     # after the widescreen patches (it must come last, and a Steam program
     # file needs the unprotected one first - see installer/exe_setup.py).
-    "guide:180": {"layer": LAYER_WIDESCREEN, "tool_step": "laa"},
+    "guide:4gb-patcher": {"layer": LAYER_WIDESCREEN, "tool_step": "laa"},
 
-    "guide:181": {"layer": LAYER_WIDESCREEN},
+    "guide:turret-cockpit-widescreen": {"layer": LAYER_WIDESCREEN},
     # Also applies the UniWS widescreen patch, which the high resolution menus
     # patch needs first, and copies the menu files for the player's screen.
     "1159": {"layer": LAYER_WIDESCREEN, "tool_step": "hrmenus"},
@@ -744,14 +744,14 @@ K1_SPOILERFREE: dict[str, dict] = {
 
     # [190]/[191] Two cutscene packs - the guide says use one or the other.
     "2380": K1_CUTSCENES_RESCALED,
-    "guide:191": K1_CUTSCENES_REMASTERED,
+    "guide:kotor-remastered-cutscenes": K1_CUTSCENES_REMASTERED,
 
     # -- Layer 18: cleanup, must be last -----------------------------------
 
     # [175] Duplicate .tga/.tpc pairs crash the game. The app removes them itself
     # at the end of every install (installer/texture_dedupe.py), so the guide's
     # interactive .bat is never needed. Matched by name in the pipeline.
-    "guide:175": {"layer": LAYER_CLEANUP},
+    "guide:remove-duplicate-tga-tpc-or-an-sh-file-for-linux-mac-users": {"layer": LAYER_CLEANUP},
 }
 
 
@@ -780,15 +780,20 @@ K1_SPOILERFREE_NOTES = {
 # The full build has few curated rules yet: the program file patches, which are
 # the same steps as in the spoiler-free build (entries 186 and 188 here), the
 # two cutscene packs (entries 196 and 197 here) and the Republic soldier mods.
+# It installs in page order, so the layers in shared rules are not used for it.
 K1_FULL = {
-    "guide:92": K1_TARIS_RESKIN,
-    "guide:186": {"tool_step": "laa"},
+    "guide:taris-reskin": K1_TARIS_RESKIN,
+    "guide:4gb-patcher": {"tool_step": "laa"},
     "1180": K1_REPUBLIC_SOLDIER_FIX,
     "1365": K1_REPUBLIC_NEW_SHADE,
     "1159": {"tool_step": "hrmenus"},
     "2380": K1_CUTSCENES_RESCALED,
-    "guide:197": K1_CUTSCENES_REMASTERED,
+    "guide:kotor-remastered-cutscenes": K1_CUTSCENES_REMASTERED,
 }
+
+# Builds whose every entry above has a layer. Only these are sorted by layer: in
+# any other build a mod with a layer would be pushed behind all those without one.
+LAYERED_BUILDS = frozenset({"k1_spoilerfree"})
 
 BUILD_OVERRIDES = {
     "k1_spoilerfree": K1_SPOILERFREE,
@@ -815,19 +820,40 @@ _SCALAR_FIELDS = {
 }
 
 
-def lookup(build_key: str, file_id: str = "", guide_index: int = 0) -> dict:
-    """Return the curated rule dict for a mod, or {} when there is none."""
-    table = BUILD_OVERRIDES.get(build_key or "")
-    if not table:
-        return {}
-    if file_id and file_id in table:
-        return table[file_id]
-    if guide_index and f"guide:{guide_index}" in table:
-        return table[f"guide:{guide_index}"]
+# Rules that are true of a mod wherever it is used: what its installer does, what
+# its files are called, which mod it replaces. A custom build that contains the
+# mod gets these too. Everything else (options, prerequisites, files to leave out)
+# was chosen for one build's set of mods and stays with that build.
+SHARED_FIELDS = frozenset({
+    "tool_step", "resolution_companions", "tolerate_patcher_errors",
+    "rename_after", "pre_patch_delete", "no_overwrite", "skip_if",
+})
+
+
+def _shared_rule(file_id: str) -> dict:
+    for table in BUILD_OVERRIDES.values():
+        rule = table.get(file_id)
+        if rule:
+            return {k: v for k, v in rule.items() if k in SHARED_FIELDS}
     return {}
 
 
-def apply(dirs, build_key: str, file_id: str = "", guide_index: int = 0):
+def lookup(build_key: str, file_id: str = "") -> dict:
+    """Return the curated rule dict for a mod, or {} when there is none."""
+    if not build_key or not file_id:
+        return {}
+    if build_key.startswith("custom_"):
+        return _shared_rule(file_id)
+    return BUILD_OVERRIDES.get(build_key, {}).get(file_id, {})
+
+
+def unmatched_rules(build_key: str, file_ids) -> list[str]:
+    """Rules for mods the guide no longer lists, usually because it renamed one."""
+    present = set(file_ids)
+    return [key for key in BUILD_OVERRIDES.get(build_key or "", {}) if key not in present]
+
+
+def apply(dirs, build_key: str, file_id: str = ""):
     """
     Overlay the curated rules for a mod onto parsed directives.
 
@@ -836,14 +862,13 @@ def apply(dirs, build_key: str, file_id: str = "", guide_index: int = 0):
     regex capture back in. Scalars are replaced too. Fields the entry does not
     mention keep their parsed value.
     """
-    rule = lookup(build_key, file_id, guide_index)
-    if not rule:
-        return dirs
+    return apply_rule(dirs, lookup(build_key, file_id))
+
+
+def apply_rule(dirs, rule: dict):
     changes = {}
     for key, value in rule.items():
-        if key == "note":
-            continue
-        if not hasattr(dirs, key):
+        if key == "note" or not hasattr(dirs, key):
             continue
         changes[key] = list(value) if isinstance(value, list) else value
     if not changes:
@@ -853,3 +878,8 @@ def apply(dirs, build_key: str, file_id: str = "", guide_index: int = 0):
     if note and note not in updated.manual_notes:
         updated.manual_notes = [*updated.manual_notes, note]
     return updated
+
+
+def layer_position(mod) -> tuple:
+    """Sort key for a layered build: its install layer, then its place on the page."""
+    return mod.directives.layer or 0, mod.guide_index or mod.install_order

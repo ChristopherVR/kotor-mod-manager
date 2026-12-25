@@ -33,7 +33,7 @@ def _unc(p: Path) -> Path:
     """Return a UNC-prefixed path on Windows to bypass MAX_PATH (260 char) limits."""
     if sys.platform != "win32":
         return p
-    resolved = str(p.resolve())
+    resolved = os.path.abspath(p)
     if resolved.startswith("\\\\"):
         return p
     return Path("\\\\?\\" + resolved)

@@ -1,12 +1,12 @@
 """Detect the installation method required for an extracted KOTOR mod."""
 
+import filecmp
+import os
 import re
 import sys
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from pathlib import Path
-
-from installer.pathcase import rglob_ci, walk_sorted
 
 _UNC_PREFIX = "\\\\?\\"
 
@@ -38,15 +38,90 @@ def _short(p: Path) -> Path:
     return Path(s[len(_UNC_PREFIX):]) if s.startswith(_UNC_PREFIX) else p
 
 
-def walk_files(root: Path):
-    """Yield every file under root, without the MAX_PATH blind spot."""
-    long_root = _long(root)
-    try:
-        for p in long_root.rglob("*"):
-            if p.is_file():
-                yield _short(p), p.relative_to(long_root)
-    except OSError:
-        return
+class ModTree:
+    """
+    One listing of a mod folder, shared by every lookup made while detecting it.
+
+    Detection asks a dozen questions of the same folder (is there a readme, a
+    patcher, an Override folder...). Walking the disk again for each one took
+    most of a second on a large texture mod.
+
+    Entries are in the order files are copied: everything in a folder, by name,
+    before anything in its subfolders. When two files share a name, the later one
+    is the one that ends up in the game.
+    """
+
+    def __init__(self, root: Path) -> None:
+        self.root = Path(root)
+        self.dirs: list[tuple[Path, tuple[str, ...]]] = []
+        self.files: list[tuple[Path, tuple[str, ...]]] = []
+        self._scan(str(_long(self.root)), ())
+
+    def _scan(self, folder: str, parts: "tuple[str, ...]") -> None:
+        try:
+            with os.scandir(folder) as it:
+                entries = sorted(it, key=lambda e: e.name.upper())
+        except OSError:
+            return
+        below = []
+        for e in entries:
+            rel = (*parts, e.name)
+            try:
+                if e.is_dir():
+                    self.dirs.append((self.root.joinpath(*rel), rel))
+                    if not e.is_symlink():
+                        below.append((e.path, rel))
+                elif e.is_file():
+                    self.files.append((self.root.joinpath(*rel), rel))
+            except OSError:
+                continue
+        for path, rel in below:
+            self._scan(path, rel)
+
+    def find_dirs(self, name: str) -> "list[Path]":
+        """Folders with this name, the mod's main one first."""
+        name = name.lower()
+        return _main_first([(p, r) for p, r in self.dirs if r[-1].lower() == name])
+
+    def find_files(self, *names: str) -> "list[Path]":
+        """Files with any of these names, the mod's main one first."""
+        wanted = {n.lower() for n in names}
+        return _main_first([(p, r) for p, r in self.files if r[-1].lower() in wanted])
+
+    def find_exes(self) -> "list[Path]":
+        return _main_first([(p, r) for p, r in self.files if r[-1].lower().endswith(".exe")])
+
+
+# Folder names that mark an add-on to the mod rather than the mod itself.
+_SIDE_WORDS = {"patch", "patches", "compat", "compatch", "compatches", "compatibility",
+               "hotfix", "addon", "addons", "optional", "extra", "extras"}
+
+
+def _is_side_folder(name: str) -> bool:
+    low = name.lower()
+    if "community patch" in low:
+        return False
+    return any(w in _SIDE_WORDS for w in re.split(r"[^a-z0-9]+", low))
+
+
+def _main_first(found: list) -> "list[Path]":
+    """
+    Order matches so the mod's own comes before those in its add-on folders.
+
+    "First by name" is not enough: "Compatibility Patch" sorts ahead of
+    "tslpatchdata", so a mod that ships both had only its patch installed.
+    """
+    return [p for p, _ in sorted(
+        found, key=lambda f: (any(_is_side_folder(d) for d in f[1][:-1]), len(f[1])))]
+
+
+def _tree(root) -> ModTree:
+    return root if isinstance(root, ModTree) else ModTree(root)
+
+
+def find_tslpatchdata(root) -> "Path | None":
+    """The tslpatchdata folder of the mod itself, not of a bundled patch."""
+    return next(iter(_tree(root).find_dirs("tslpatchdata")), None)
 
 
 class InstallMethod(Enum):
@@ -105,28 +180,22 @@ class InstallPlan:
     readme_text: str = ""
     warnings: list[str] = field(default_factory=list)
     sub_plans: list["InstallPlan"] = field(default_factory=list)
+    # The tslpatchdata folder a patcher mod runs from.
+    tslpatchdata: "Path | None" = None
+    # Set once the files to copy have been settled (see Pipeline._prepare).
+    prepared: bool = False
 
 
-def _find_file(root: Path, name: str) -> "Path | None":
-    name_lower = name.lower()
-    for p in walk_sorted(_long(root)):
-        if p.is_file() and p.name.lower() == name_lower:
-            return p
-    return None
+def _find_file(root, name: str) -> "Path | None":
+    return next(iter(_tree(root).find_files(name)), None)
 
 
-def _find_dir(root: Path, name: str) -> "Path | None":
-    name_lower = name.lower()
-    try:
-        for p in walk_sorted(_long(root)):
-            if p.is_dir() and p.name.lower() == name_lower:
-                return _short(p)
-    except OSError:
-        pass
-    return None
+def _find_dir(root, name: str) -> "Path | None":
+    return next(iter(_tree(root).find_dirs(name)), None)
 
 
-def _read_readme(root: Path) -> str:
+def _read_readme(root) -> str:
+    root = _tree(root)
     readme_names = [
         "readme.txt", "readme.md", "readme.rtf", "readme.html",
         "install.txt", "installation.txt", "instructions.txt",
@@ -136,7 +205,7 @@ def _read_readme(root: Path) -> str:
         match = _find_file(root, name)
         if match:
             try:
-                return match.read_text(encoding="utf-8", errors="replace")
+                return _long(match).read_text(encoding="utf-8", errors="replace")
             except OSError:
                 pass
     return ""
@@ -194,20 +263,49 @@ def _is_reference_dir(name: str) -> bool:
                or n.startswith(p + "-") for p in _REFERENCE_DIR_PREFIXES)
 
 
-def _collect_loose_files(root: Path) -> list[ModFileMapping]:
+# Game folders other than Override that a mod can bring its own copy of.
+_GAME_DIRS = {
+    "modules": "Modules", "movies": "Movies", "lips": "Lips",
+    "streammusic": "StreamMusic", "streamsounds": "StreamSounds",
+    "streamvoice": "StreamVoice", "streamwaves": "StreamWaves",
+    "texturepacks": "TexturePacks",
+}
+
+# Never of any use to the game, wherever a mod's author left them.
+_NOT_GAME_FILES = {".txt", ".rtf", ".pdf", ".doc", ".docx", ".odt", ".md", ".html",
+                   ".htm", ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".psd", ".url",
+                   ".lnk", ".db"}
+
+
+def _game_dir_dest(parts: "tuple[str, ...]") -> "str | None":
+    """Where a file inside a folder named like one of the game's own goes."""
+    if os.path.splitext(parts[-1])[1].lower() in _NOT_GAME_FILES:
+        return None
+    for i, part in enumerate(parts[:-1]):
+        folder = _GAME_DIRS.get(part.lower())
+        if folder in ("Modules", "Movies"):
+            return f"{folder}/{parts[-1]}"      # the game reads these without subfolders
+        if folder:
+            return "/".join((folder, *parts[i + 1:]))
+    return None
+
+
+def _collect_loose_files(root) -> list[ModFileMapping]:
     mappings = []
-    for p, rel_path in walk_files(root):
-        rel = str(rel_path).replace("\\", "/")
+    for p, parts in _tree(root).files:
         ext = p.suffix.lower()
+        parts_lower = [x.lower() for x in parts]
         # Skip files inside tslpatchdata or backup folders
-        parts_lower = [x.lower() for x in rel_path.parts]
         if "tslpatchdata" in parts_lower or "backup" in parts_lower:
             continue
         # Skip author-only material (reference maps, script source, extras).
-        if any(_is_reference_dir(d) for d in rel_path.parts[:-1]):
+        if any(_is_reference_dir(d) for d in parts[:-1]):
             continue
 
-        if ext in MODULE_EXTENSIONS:
+        in_game_dir = _game_dir_dest(parts)
+        if in_game_dir and "override" not in parts_lower[:-1]:
+            mappings.append(ModFileMapping(source=p, dest_relative=in_game_dir))
+        elif ext in MODULE_EXTENSIONS:
             mappings.append(ModFileMapping(source=p, dest_relative=f"Modules/{p.name}"))
         elif ext in MOVIE_EXTENSIONS:
             mappings.append(ModFileMapping(source=p, dest_relative=f"Movies/{p.name}"))
@@ -219,11 +317,106 @@ def _collect_loose_files(root: Path) -> list[ModFileMapping]:
     return mappings
 
 
-def _find_holopatcher(root: Path) -> "Path | None":
-    for p in rglob_ci(_long(root), "*.exe"):
-        if "holopatcher" in p.name.lower() or "holocron" in p.name.lower():
-            return p
-    return None
+def _collect_override(tree: ModTree, override_dir: Path) -> list[ModFileMapping]:
+    """A mod laid out like the game folder: its Override folder, plus the Movies,
+    Modules, StreamMusic... folders that belong with it."""
+    base = override_dir.relative_to(tree.root).parts
+    mappings = []
+    for p, parts in tree.files:
+        if parts[:len(base)] == base:
+            if p.suffix.lower() not in _NOT_GAME_FILES:
+                mappings.append(ModFileMapping(source=p, dest_relative=f"Override/{p.name}"))
+        elif (parts[:len(base) - 1] == base[:-1]
+                and not any(_is_side_folder(d) or _is_reference_dir(d) or d.lower() == "backup"
+                            for d in parts[len(base) - 1:-1])):
+            dest = _game_dir_dest(parts[len(base) - 1:])
+            if dest:
+                mappings.append(ModFileMapping(source=p, dest_relative=dest))
+    return mappings
+
+
+@dataclass
+class FolderChoice:
+    """Folders in a mod that hold different versions of the same files."""
+    parent: "tuple[str, ...]"   # folder they sit in, from the mod's root
+    names: list[str]            # in the order they would be copied
+
+
+def _same_file(a: Path, b: Path) -> bool:
+    try:
+        return (_long(a).stat().st_size == _long(b).stat().st_size
+                and filecmp.cmp(_long(a), _long(b), shallow=False))
+    except OSError:
+        return False
+
+
+def _rel_parts(m: ModFileMapping, root: Path) -> "tuple[str, ...]":
+    try:
+        return m.source.relative_to(root).parts
+    except ValueError:
+        return (m.source.name,)
+
+
+def folder_choices(plan: InstallPlan) -> list[FolderChoice]:
+    """
+    Sets of folders that offer the same files in different versions, such as a
+    robe mod with Blue, Green and Red folders. Copying them all leaves whichever
+    came last, which is nobody's choice.
+    """
+    by_dest: dict[str, list[ModFileMapping]] = {}
+    for m in plan.file_mappings:
+        by_dest.setdefault(m.dest_relative.lower(), []).append(m)
+    groups: dict[tuple, list[str]] = {}
+    for clash in by_dest.values():
+        if len(clash) < 2:
+            continue
+        for first, second in zip(clash, clash[1:]):
+            a, b = _rel_parts(first, plan.mod_root), _rel_parts(second, plan.mod_root)
+            i = 0
+            while i < min(len(a), len(b)) - 1 and a[i] == b[i]:
+                i += 1
+            # Both must be inside a folder: a loose file next to a folder is a base
+            # version with an extra over it, not a choice between two folders.
+            if i >= len(a) - 1 or i >= len(b) - 1:
+                continue
+            names = groups.get(a[:i], [])
+            if a[i] in names and b[i] in names:
+                continue
+            if _same_file(first.source, second.source):
+                continue
+            groups[a[:i]] = [*names, *(n for n in (a[i], b[i]) if n not in names)]
+    return [FolderChoice(parent, sorted(names, key=str.upper))
+            for parent, names in groups.items()]
+
+
+def use_folder(plan: InstallPlan, choice: FolderChoice, name: str) -> None:
+    """Keep only the chosen folder's files, plus everything outside the choice."""
+    depth = len(choice.parent)
+    others = {n for n in choice.names if n != name}
+
+    def wanted(m: ModFileMapping) -> bool:
+        parts = _rel_parts(m, plan.mod_root)
+        return not (parts[:depth] == choice.parent and len(parts) > depth + 1
+                    and parts[depth] in others)
+
+    plan.file_mappings = [m for m in plan.file_mappings if wanted(m)]
+
+
+def _exe_for(tree: ModTree, exes: "list[Path]", data: "Path | None") -> "Path | None":
+    """The patcher program that goes with this tslpatchdata folder. One sitting
+    beside a different tslpatchdata would install that one instead."""
+    if data is None:
+        return exes[0] if exes else None
+    beside = [e for e in exes if e.parent == data.parent]
+    others = {d.parent for d in tree.find_dirs("tslpatchdata") if d != data}
+    return next(iter(beside or [e for e in exes if e.parent not in others]), None)
+
+
+def _find_holopatcher(root, data: "Path | None" = None) -> "Path | None":
+    tree = _tree(root)
+    return _exe_for(tree, [p for p in tree.find_exes()
+                           if "holopatcher" in p.name.lower() or "holocron" in p.name.lower()],
+                    data)
 
 
 def _tslpatcher_exe_names() -> set:
@@ -235,30 +428,29 @@ def _tslpatcher_exe_names() -> set:
         return {"tslpatcher.exe", "patcher.exe", "installer.exe"}
 
 
-def _find_tslpatcher(root: Path) -> "Path | None":
+def _find_tslpatcher(root, data: "Path | None" = None) -> "Path | None":
+    tree = _tree(root)
     names = _tslpatcher_exe_names()
+    exes = tree.find_exes()
     # Exact name match is most reliable
-    for p in rglob_ci(_long(root), "*.exe"):
-        if p.name.lower() in names:
-            return p
-    # Heuristic fallback for oddly-named patchers that still ship tslpatchdata
-    for p in rglob_ci(_long(root), "*.exe"):
-        low = p.name.lower()
-        if "patch" in low or "install" in low or "modder" in low:
-            # Avoid uninstallers / unrelated tools
-            if "uninstall" not in low:
-                return p
-    return None
+    known = [p for p in exes if p.name.lower() in names]
+    # Heuristic fallback for oddly-named patchers that still ship tslpatchdata,
+    # avoiding uninstallers / unrelated tools
+    likely = [p for p in exes
+              if any(w in p.name.lower() for w in ("patch", "install", "modder"))
+              and "uninstall" not in p.name.lower()]
+    return _exe_for(tree, known, data) or _exe_for(tree, likely, data)
 
 
-def _find_standalone_patcher(root: Path) -> "Path | None":
+def _find_standalone_patcher(root) -> "Path | None":
     """Find a standalone game-binary patcher exe (no KOTOR mod files, no tslpatchdata)."""
+    root = _tree(root)
     if _find_dir(root, "tslpatchdata"):
         return None
     if _collect_loose_files(root):
         return None
     _KEYWORDS = {"patch", "patcher", "fix", "fixer", "repair"}
-    for p in rglob_ci(_long(root), "*.exe"):
+    for p in root.find_exes():
         low = p.name.lower()
         if "uninstall" in low:
             continue
@@ -267,98 +459,90 @@ def _find_standalone_patcher(root: Path) -> "Path | None":
     return None
 
 
-def _find_tlk_variants(root: Path) -> list[tuple[str, Path]]:
+def _find_tlk_variants(root) -> list[tuple[str, Path]]:
     """Find dialog.tlk files. Returns (label, path) pairs."""
+    tree = _tree(root)
     variants = []
-    for p in rglob_ci(_long(root), "dialog.tlk"):
+    for p in tree.find_files("dialog.tlk"):
         # Label = parent folder name, or "Default" if at root
-        label = p.parent.name if p.parent != root else "Default"
+        label = p.parent.name if p.parent != tree.root else "Default"
         variants.append((label, p))
     return variants
 
 
 def _plan_for_root(mod_root: Path) -> InstallPlan:
-    readme = _read_readme(mod_root)
+    tree = ModTree(mod_root)
+    readme = _read_readme(tree)
+    data = find_tslpatchdata(tree)
 
     # 1. HoloPatcher (must check before TSLPatcher since it also has tslpatchdata/)
-    holopatcher_exe = _find_holopatcher(mod_root)
+    holopatcher_exe = _find_holopatcher(tree, data)
     if holopatcher_exe:
-        tslpatchdata = _find_dir(mod_root, "tslpatchdata")
-        namespaces_ini = None
         namespaces: list[NamespaceOption] = []
-        if tslpatchdata:
-            candidate = tslpatchdata / "namespaces.ini"
-            if candidate.exists():
-                namespaces_ini = candidate
-                namespaces = _parse_namespaces(candidate)
-        changes_ini = _find_file(mod_root, "changes.ini") if not namespaces else None
+        if data and (data / "namespaces.ini").exists():
+            namespaces = _parse_namespaces(data / "namespaces.ini")
         return InstallPlan(
             method=InstallMethod.HOLOPATCHER,
             mod_root=mod_root,
             holopatcher_exe=holopatcher_exe,
-            tslpatcher_ini=changes_ini,
+            tslpatcher_ini=_find_file(tree, "changes.ini") if not namespaces else None,
             namespaces=namespaces,
             readme_text=readme,
+            tslpatchdata=data,
         )
 
     # 2. TSLPatcher (handled headlessly via the HoloPatcher shim cascade - the
     #    mod's own .exe is optional; tslpatchdata + an ini is enough).
-    tslpatcher_data = _find_dir(mod_root, "tslpatchdata")
-    tslpatcher_exe  = _find_tslpatcher(mod_root)
-    if tslpatcher_data and (
+    tslpatcher_exe = _find_tslpatcher(tree, data)
+    if data and (
         tslpatcher_exe
-        or (tslpatcher_data / "changes.ini").exists()
-        or (tslpatcher_data / "namespaces.ini").exists()
+        or (data / "changes.ini").exists()
+        or (data / "namespaces.ini").exists()
     ):
-        changes_ini = tslpatcher_data / "changes.ini"
-        namespaces_ini = tslpatcher_data / "namespaces.ini"
-        namespaces: list[NamespaceOption] = []
-        if namespaces_ini.exists():
-            namespaces = _parse_namespaces(namespaces_ini)
+        changes_ini = data / "changes.ini"
+        namespaces_ini = data / "namespaces.ini"
         return InstallPlan(
             method=InstallMethod.TSLPATCHER,
             mod_root=mod_root,
             tslpatcher_exe=tslpatcher_exe,
             tslpatcher_ini=changes_ini if changes_ini.exists() else None,
-            namespaces=namespaces,
+            namespaces=_parse_namespaces(namespaces_ini) if namespaces_ini.exists() else [],
             readme_text=readme,
+            tslpatchdata=data,
         )
 
+    override_dirs = tree.find_dirs("override")
+
     # 3. dialog.tlk replacement
-    tlk_variants = _find_tlk_variants(mod_root)
+    tlk_variants = _find_tlk_variants(tree)
     if tlk_variants:
+        # A single dialog.tlk beside an Override folder: the mod is both.
+        both = len(tlk_variants) == 1 and len(override_dirs) == 1
         return InstallPlan(
             method=InstallMethod.TLK_REPLACE,
             mod_root=mod_root,
             tlk_variants=tlk_variants,
+            file_mappings=_collect_override(tree, override_dirs[0]) if both else [],
             readme_text=readme,
         )
 
     # 4. Override folder present
-    override_dir = _find_dir(mod_root, "override")
-    if override_dir:
-        mappings = []
-        for p in _long(override_dir).rglob("*"):
-            if p.is_file():
-                mappings.append(ModFileMapping(
-                    source=p,
-                    dest_relative=f"Override/{p.name}",
-                ))
-        # Also check for Modules/, Movies/ siblings
-        modules_dir = _find_dir(mod_root, "modules")
-        if modules_dir:
-            for p in _long(modules_dir).rglob("*"):
-                if p.is_file():
-                    mappings.append(ModFileMapping(source=p, dest_relative=f"Modules/{p.name}"))
+    if override_dirs:
+        warnings = []
+        if len(override_dirs) > 1:
+            used, *rest = [d.relative_to(mod_root).as_posix() for d in override_dirs]
+            warnings.append(f"This mod has {len(override_dirs)} Override folders. Installed "
+                            f"'{used}', not {', '.join(repr(r) for r in rest)}.")
         return InstallPlan(
             method=InstallMethod.OVERRIDE_COPY,
             mod_root=mod_root,
-            file_mappings=mappings,
+            file_mappings=_collect_override(tree, override_dirs[0]),
             readme_text=readme,
+            warnings=warnings,
         )
 
     # 5. Loose KOTOR files in the root
-    mappings = _collect_loose_files(mod_root)
+    mappings = _collect_loose_files(tree)
     if mappings:
         return InstallPlan(
             method=InstallMethod.DIRECT_COPY,
@@ -369,7 +553,7 @@ def _plan_for_root(mod_root: Path) -> InstallPlan:
 
     # 6. Standalone game-binary patcher (e.g. 3C-FD Patcher, fog fixes) -
     #    an exe that patches the game's own executable rather than installing mod files.
-    game_patcher = _find_standalone_patcher(mod_root)
+    game_patcher = _find_standalone_patcher(tree)
     if game_patcher:
         return InstallPlan(
             method=InstallMethod.GAME_PATCHER,

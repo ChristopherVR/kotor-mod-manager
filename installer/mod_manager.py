@@ -12,7 +12,11 @@ Two install classes:
 State lives under ~/.kotor_mod_installer/:
   library/<GAME>.json     manifest
   disabled/<GAME>/<id>/   files moved out of the game tree while disabled
-  backups/<GAME>/<id>/    displaced originals (for restore on uninstall)
+  backups/<GAME>/<run>/   files a mod replaced that no other mod can supply
+
+When several enabled mods have the same loose file, the one with the highest
+load_order (the last one installed) is the one in the game. Taking it out puts
+the next one's copy back, or the file that was there before any of them.
 """
 
 from __future__ import annotations
@@ -23,7 +27,8 @@ import shutil
 import threading
 import time
 import uuid
-from dataclasses import asdict, dataclass, field
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 from typing import Callable, Optional
@@ -31,6 +36,7 @@ from typing import Callable, Optional
 import config as cfg
 from installer.pathcase import resolve_ci
 from installer.download_paths import download_folder_name
+from installer.mod_ids import current_id, slugify
 
 MANIFEST_SCHEMA_VERSION = 1
 _MANIFEST_LOCK = threading.RLock()
@@ -76,7 +82,10 @@ class DeployedFile:
     sha256: str
     size: int
     overwrote: bool = False
+    # What this file replaced, under backups/<GAME>/, when no mod can supply it.
     backup_rel: Optional[str] = None
+    # The unpacked copy it was installed from, to put it back from later.
+    source: str = ""
 
 
 @dataclass
@@ -167,7 +176,9 @@ def _mod_from_dict(d: dict) -> InstalledMod:
     # tolerate unknown/missing keys
     known = InstalledMod.__dataclass_fields__.keys()
     d = {k: v for k, v in d.items() if k in known}
-    return InstalledMod(**d)
+    mod = InstalledMod(**d)
+    mod.source_ref = current_id(str(mod.source_ref or ""), mod.name)
+    return mod
 
 
 def load_manifest(game: str) -> GameManifest:
@@ -198,9 +209,13 @@ def save_manifest(m: GameManifest) -> None:
         "game": m.game,
         "next_load_order": m.next_load_order,
         "dismissed_conflicts": list(m.dismissed_conflicts or []),
-        "mods": [asdict(mod) for mod in m.mods],
+        "mods": [{**vars(mod),
+                  "deployed_files": [vars(f) for f in mod.deployed_files],
+                  "baked_files": [vars(f) for f in mod.baked_files]} for mod in m.mods],
     }
-    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    # Written after every mod, and thousands of files long by the end of a build:
+    # indenting it made each save several times slower.
+    tmp.write_text(json.dumps(data), encoding="utf-8")
     os.replace(tmp, path)
 
 
@@ -208,12 +223,29 @@ def save_manifest(m: GameManifest) -> None:
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _safe_join(root: Path, rel: str) -> Path:
-    p = (root / rel).resolve()
+def _safe_joiner(root: Path):
+    """_safe_join for many paths: each folder is looked up on disk only once."""
     root_r = root.resolve()
-    if p != root_r and root_r not in p.parents:
-        raise ModManagerError(f"unsafe path escapes game root: {rel}")
-    return p
+    folders: "dict[Path, Path]" = {}
+
+    def join(rel: str) -> Path:
+        p = root / rel
+        if p.name in ("", ".."):
+            p = p.resolve()
+        else:
+            if p.parent not in folders:
+                folders[p.parent] = p.parent.resolve()
+            p = folders[p.parent] / p.name
+            if p.is_symlink():
+                p = p.resolve()
+        if p != root_r and root_r not in p.parents:
+            raise ModManagerError(f"unsafe path escapes game root: {rel}")
+        return p
+    return join
+
+
+def _safe_join(root: Path, rel: str) -> Path:
+    return _safe_joiner(root)(rel)
 
 
 def _sha256(path: Path) -> str:
@@ -222,6 +254,18 @@ def _sha256(path: Path) -> str:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def _sha256_all(paths: "list[Path]") -> "list[str]":
+    """
+    The checksums of many files. Virus scanners look at each new file the first
+    time it is opened, and that wait, not the reading, is nearly all of the time
+    this takes, so a few files are done at once.
+    """
+    if len(paths) < 2:
+        return [_sha256(p) for p in paths]
+    with ThreadPoolExecutor(max_workers=min(4, len(paths))) as pool:
+        return list(pool.map(_sha256, paths))
 
 
 def _rel_posix(path: Path, root: Path) -> str:
@@ -308,14 +352,28 @@ def snapshot_targets(game_root: Path) -> dict[str, str]:
     everything up front.
     """
     sig: dict[str, str] = {}
+
+    def scan(folder: str, rel: str) -> None:
+        # os.scandir hands over each file's size and date with the listing, so
+        # nothing has to be opened. This runs twice for every patcher mod.
+        try:
+            with os.scandir(folder) as it:
+                entries = list(it)
+        except OSError:
+            return
+        for e in entries:
+            try:
+                if e.is_dir():
+                    scan(e.path, f"{rel}/{e.name}")
+                elif e.is_file():
+                    st = e.stat()
+                    sig[f"{rel}/{e.name}"] = f"{st.st_size}:{st.st_mtime_ns}"
+            except OSError:
+                continue
+
     for d in SNAPSHOT_DIRS:
         base = resolve_ci(game_root, d)
-        if not base.is_dir():
-            continue
-        for p in base.rglob("*"):
-            if p.is_file():
-                st = p.stat()
-                sig[_rel_posix(p, game_root)] = f"{st.st_size}:{st.st_mtime_ns}"
+        scan(str(base), _rel_posix(base, game_root))
     for f in SNAPSHOT_FILES:
         p = resolve_ci(game_root, f)
         if p.is_file():
@@ -363,6 +421,7 @@ def _same_mod(a: "InstalledMod", b: "InstalledMod") -> bool:
 def _fold_into(keeper: InstalledMod, other: InstalledMod) -> None:
     """Move everything `other` deployed onto `keeper` (same name, kind, state).
     The newer record wins for a file both list, since it wrote last."""
+    keeper.load_order = max(keeper.load_order, other.load_order)
     files = {f.rel_path: f for f in keeper.deployed_files}
     for f in other.deployed_files:
         old = files.get(f.rel_path)
@@ -469,7 +528,6 @@ def dedupe(game: str) -> dict:
                 _fold_into(keeper, other)
                 if disabled_loose:
                     _fold_disabled_store(game, keeper.id, other.id)
-                shutil.rmtree(_backup_root(game, other.id), ignore_errors=True)
                 drop.add(other.id)
             names.append(keeper.name)
         if drop:
@@ -477,6 +535,192 @@ def dedupe(game: str) -> dict:
             save_manifest(manifest)
         left = [m for m in manifest.mods if m.id in unmergeable_duplicates(manifest.mods)]
         return {"removed": len(drop), "mods": names, "remaining": len(left)}
+
+
+# ---------------------------------------------------------------------------
+# Files that mods replace
+# ---------------------------------------------------------------------------
+
+Log = Optional[Callable[[str], None]]
+
+
+def _plain(path: "Path | str | None") -> str:
+    """A path as text, without the prefix used for very long Windows paths."""
+    text = str(path or "")
+    return text[4:] if text.startswith("\\\\?\\") else text
+
+
+def _long(path: "Path | str") -> Path:
+    from installer.extractor import _unc
+    return _unc(Path(path))
+
+
+def _owners(manifest: GameManifest) -> "dict[str, list[tuple[InstalledMod, DeployedFile]]]":
+    """Enabled mods' loose files by path. The last owner is the one in the game."""
+    out: dict[str, list] = {}
+    for m in sorted(manifest.mods, key=lambda x: (x.load_order, x.install_ts)):
+        if m.enabled:
+            for f in m.deployed_files:
+                out.setdefault(f.rel_path.lower(), []).append((m, f))
+    return out
+
+
+def _stored_copy(game: str, mod: InstalledMod, df: DeployedFile) -> "Path | None":
+    """A copy of a mod's file outside the game folder, if there still is one."""
+    for p in (_disabled_root(game, mod.id) / df.rel_path, df.source):
+        if p:
+            try:
+                if _long(p).is_file() and _long(p).stat().st_size == df.size:
+                    return _long(p)
+            except OSError:
+                continue
+    return None
+
+
+def _is_copy(dest: Path, df: DeployedFile, stored: "Path | None") -> bool:
+    """Whether the file in the game is still the one this mod installed."""
+    try:
+        st = dest.stat()
+        if st.st_size != df.size:
+            return False
+        # Copies keep the date of what they were copied from, which saves
+        # reading through gigabytes of textures.
+        if stored and st.st_mtime_ns == stored.stat().st_mtime_ns:
+            return True
+        return _sha256(dest) == df.sha256
+    except OSError:
+        return False
+
+
+def keep_displaced(game: str, game_root: Path, rels, name: str = "",
+                   source_ref: str = "") -> dict[str, str]:
+    """
+    Before a mod's loose files go in, set aside the files they would replace.
+
+    Another mod's file needs no copy while that mod's own unpacked files are
+    there to put it back from, which is what keeps this small for texture packs.
+    Returns {path: backup}, for record_install.
+    """
+    owners = _owners(load_manifest(game))
+    saved: dict[str, str] = {}
+    run = uuid.uuid4().hex
+    join = _safe_joiner(game_root)
+    for rel in dict.fromkeys(rels):
+        dest = join(rel)
+        if not dest.is_file():
+            continue
+        have = owners.get(rel.lower(), [])
+        # Installing a mod again replaces its own files.
+        if any(_name_key(m.name) == _name_key(name) and str(m.source_ref) == str(source_ref)
+               for m, _ in have):
+            continue
+        if have:
+            mod, df = have[-1]
+            stored = _stored_copy(game, mod, df)
+            if stored and _is_copy(dest, df, stored):
+                continue
+        backup = _backup_root(game, run) / rel
+        backup.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(_long(dest), _long(backup))
+        saved[rel] = f"{run}/{rel}"
+    return saved
+
+
+def undo_displaced(game: str, game_root: Path, saved: dict[str, str]) -> None:
+    """Put the files back after an install that failed part way."""
+    for rel, backup in saved.items():
+        _move_back(game, game_root, rel, backup)
+
+
+def _move_back(game: str, game_root: Path, rel: str, backup_rel: str) -> bool:
+    src = cfg.CONFIG_DIR / "backups" / game / backup_rel
+    dest = _safe_join(game_root, rel)
+    try:
+        if not _long(src).is_file():
+            return False
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(_long(src), _long(dest))
+        _drop_backup(game, backup_rel)
+        return True
+    except OSError:
+        return False
+
+
+def _drop_backup(game: str, backup_rel: "str | None") -> None:
+    if not backup_rel:
+        return
+    root = cfg.CONFIG_DIR / "backups" / game
+    p = root / backup_rel
+    try:
+        _long(p).unlink(missing_ok=True)
+        for d in p.parents:
+            if d == root:
+                break
+            d.rmdir()
+    except OSError:
+        pass    # still holds other files
+
+
+def _give_back(game: str, game_root: Path, manifest: GameManifest, leaving: InstalledMod,
+               rels: "list[str]", on_log: Log = None, skip: "frozenset[str]" = frozenset()) -> None:
+    """
+    Fill the gaps a mod left behind: what it replaced, else the next mod's copy,
+    else what was there before any mod. skip: mods about to be removed as well.
+    """
+    owners = _owners(manifest)
+    lost: dict[str, int] = {}
+    for rel in rels:
+        key = rel.lower()
+        mine = next((f for f in leaving.deployed_files if f.rel_path.lower() == key), None)
+        if mine and mine.backup_rel:
+            backup, mine.backup_rel = mine.backup_rel, None
+            if _move_back(game, game_root, rel, backup):
+                continue
+        others = [(m, f) for m, f in owners.get(key, []) if m is not leaving]
+        if any(m.id in skip for m, _ in others):
+            others = [(m, f) for m, f in others if m.id not in skip]
+        placed = False
+        for m, f in reversed(others):
+            stored = _stored_copy(game, m, f)
+            try:
+                if stored and _sha256(stored) == f.sha256:
+                    dest = _safe_join(game_root, rel)
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(stored, _long(dest))
+                    placed = True
+                    break
+            except OSError:
+                pass
+            lost[m.name] = lost.get(m.name, 0) + 1
+        if placed:
+            continue
+        for m in sorted(manifest.mods, key=lambda x: x.load_order):
+            f = next((f for f in m.deployed_files
+                      if f.rel_path.lower() == key and f.backup_rel), None)
+            if m is not leaving and f and m.id not in skip:
+                backup, f.backup_rel = f.backup_rel, None
+                if _move_back(game, game_root, rel, backup):
+                    break
+    if on_log:
+        for name, n in lost.items():
+            on_log(f"{n} file(s) of \"{name}\" could not be put back because its download "
+                   f"was cleared. Install that mod again to get them back.")
+
+
+def _pass_on_backups(game: str, manifest: GameManifest, leaving: InstalledMod) -> None:
+    """A removed mod may hold the only copy of an original that a later mod's
+    file still covers. Hand it to that mod."""
+    for f in leaving.deployed_files:
+        if not f.backup_rel:
+            continue
+        heirs = [g for m in sorted(manifest.mods, key=lambda x: (not x.enabled, x.load_order))
+                 if m is not leaving for g in m.deployed_files
+                 if g.rel_path.lower() == f.rel_path.lower() and not g.backup_rel]
+        if heirs:
+            heirs[0].backup_rel = f.backup_rel
+        else:
+            _drop_backup(game, f.backup_rel)
+        f.backup_rel = None
 
 
 # ---------------------------------------------------------------------------
@@ -504,12 +748,14 @@ def record_install(
     category: str = "",
     source_host: str = "",
     source_url: str = "",
+    displaced: Optional[dict[str, str]] = None,
 ) -> InstalledMod:
     """
     Record a completed install into the per-game manifest.
 
     Loose installs: pass plan_file_mappings [(dest_relative, source_path)] and
-    optionally pre_existing (set of dest_relative that already existed).
+    optionally pre_existing (set of dest_relative that already existed) and
+    displaced (what keep_displaced set aside).
     Baked installs: pass snapshot_before/after signature dicts.
     """
     with _MANIFEST_LOCK:
@@ -522,32 +768,33 @@ def record_install(
         pre_existing = pre_existing or set()
 
         if deploy_kind == DeployKind.LOOSE.value and plan_file_mappings:
-            backup_dir = _backup_root(game, mod_id)
-            for dest_rel, _src in plan_file_mappings:
-                dest = _safe_join(game_root, dest_rel)
-                if not dest.is_file():
-                    continue
+            # A path listed twice was written twice; the last copy is the one there.
+            last = {rel.lower(): (rel, src) for rel, src in plan_file_mappings}
+            join = _safe_joiner(game_root)
+            there = [(rel, src, join(rel)) for rel, src in last.values()]
+            there = [t for t in there if t[2].is_file()]
+            sums = _sha256_all([dest for _, _, dest in there])
+            for (dest_rel, src, dest), digest in zip(there, sums):
                 overwrote = dest_rel in pre_existing
                 deployed.append(DeployedFile(
                     rel_path=dest_rel,
-                    sha256=_sha256(dest),
+                    sha256=digest,
                     size=dest.stat().st_size,
                     overwrote=overwrote,
+                    backup_rel=(displaced or {}).get(dest_rel),
+                    source=_plain(src),
                 ))
-            _ = backup_dir  # reserved for displaced-original backups (future)
 
         elif deploy_kind == DeployKind.BAKED.value:
             before = snapshot_before or {}
             after = snapshot_after or {}
-            for rel, sig in after.items():
-                if before.get(rel) == sig:
-                    continue  # unchanged
-                p = resolve_ci(game_root, rel)
-                if not p.is_file():
-                    continue
+            changed = [(rel, resolve_ci(game_root, rel)) for rel, sig in after.items()
+                       if before.get(rel) != sig]
+            changed = [(rel, p) for rel, p in changed if p.is_file()]
+            for (rel, _), digest in zip(changed, _sha256_all([p for _, p in changed])):
                 baked.append(BakedFile(
                     rel_path=rel,
-                    post_sha256=_sha256(p),
+                    post_sha256=digest,
                     pre_sha256=None,
                     created=rel not in before,
                 ))
@@ -576,6 +823,8 @@ def record_install(
             (m for m in manifest.mods
              if _same_mod(m, mod) and m.enabled), None)
         if existing is not None:
+            # It wrote last, so its files are the ones in the game now.
+            manifest.next_load_order += 1
             _fold_into(existing, mod)
             save_manifest(manifest)
             return existing
@@ -611,6 +860,7 @@ def remove_leftovers(game: str, game_root: Path, name: str, source_ref: str,
     if not stale:
         return []
     removed: list[str] = []
+    gone: list[str] = []
     with _MANIFEST_LOCK:
         manifest = load_manifest(game)
         own = [m for m in manifest.mods if _name_key(m.name) == _name_key(name)
@@ -626,9 +876,12 @@ def remove_leftovers(game: str, game_root: Path, name: str, source_ref: str,
                 if target.is_file() and _sha256(target) == sha:
                     target.unlink()
                     removed.append(target.name)
+                    gone.append(rel)
             except OSError:
                 continue
         for m in own:
+            _give_back(game, game_root, manifest, m, [
+                f.rel_path for f in m.deployed_files if f.rel_path in gone])
             m.deployed_files = [f for f in m.deployed_files if f.rel_path not in stale]
         save_manifest(manifest)
     return removed
@@ -638,7 +891,7 @@ def remove_leftovers(game: str, game_root: Path, name: str, source_ref: str,
 # Enable / disable / uninstall
 # ---------------------------------------------------------------------------
 
-def disable(game: str, game_root: Path, mod_id: str) -> InstalledMod:
+def disable(game: str, game_root: Path, mod_id: str, on_log: Log = None) -> InstalledMod:
     with _MANIFEST_LOCK:
         manifest = load_manifest(game)
         mod = manifest.find(mod_id)
@@ -653,6 +906,7 @@ def disable(game: str, game_root: Path, mod_id: str) -> InstalledMod:
             return mod
 
         store = _disabled_root(game, mod_id)
+        gone: list[str] = []
         for df in mod.deployed_files:
             src = _safe_join(game_root, df.rel_path)
             if not src.exists():
@@ -666,14 +920,16 @@ def disable(game: str, game_root: Path, mod_id: str) -> InstalledMod:
             dst = store / df.rel_path
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(src), str(dst))
+            gone.append(df.rel_path)
 
         mod.state = ModState.DISABLED.value
         mod.enabled = False
+        _give_back(game, game_root, manifest, mod, gone, on_log)
         save_manifest(manifest)
         return mod
 
 
-def enable(game: str, game_root: Path, mod_id: str) -> InstalledMod:
+def enable(game: str, game_root: Path, mod_id: str, on_log: Log = None) -> InstalledMod:
     with _MANIFEST_LOCK:
         manifest = load_manifest(game)
         mod = manifest.find(mod_id)
@@ -685,16 +941,37 @@ def enable(game: str, game_root: Path, mod_id: str) -> InstalledMod:
             return mod
 
         store = _disabled_root(game, mod_id)
+        owners = _owners(manifest)
+        lost = 0
         for df in mod.deployed_files:
+            others = owners.get(df.rel_path.lower(), [])
+            if others and others[-1][0].load_order > mod.load_order:
+                continue    # a later mod's copy is in the game, and stays there
             src = store / df.rel_path
-            if not src.exists():
-                continue
             dst = _safe_join(game_root, df.rel_path)
+            if not src.is_file():
+                # It was not in the game when the mod was switched off: a later
+                # mod had replaced it. Put it in only where that is safe, never
+                # over a file a patcher has changed since.
+                copy = _stored_copy(game, mod, df)
+                if copy is None:
+                    lost += not dst.exists()
+                    continue
+                if dst.exists() and not (others and _is_copy(
+                        dst, others[-1][1], _stored_copy(game, *others[-1]))):
+                    continue
+                src = copy
+            saved = keep_displaced(game, game_root, [df.rel_path])
+            _drop_backup(game, df.backup_rel if saved else None)
+            df.backup_rel = saved.get(df.rel_path, df.backup_rel)
             dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(src), str(dst))
-        # Clean up empty disabled store
-        if store.exists():
-            shutil.rmtree(store, ignore_errors=True)
+            shutil.copy2(_long(src), _long(dst))
+            if src == store / df.rel_path:
+                src.unlink()
+        _remove_empty_dirs(store)
+        if lost and on_log:
+            on_log(f"{lost} file(s) of \"{mod.name}\" could not be put back because its "
+                   f"download was cleared. Install the mod again to get them back.")
 
         mod.state = ModState.ENABLED.value
         mod.enabled = True
@@ -702,7 +979,24 @@ def enable(game: str, game_root: Path, mod_id: str) -> InstalledMod:
         return mod
 
 
-def uninstall(game: str, game_root: Path, mod_id: str, *, force: bool = False) -> None:
+def _remove_empty_dirs(root: Path) -> None:
+    if not root.exists():
+        return
+    for d in sorted((p for p in root.rglob("*") if p.is_dir()), reverse=True):
+        try:
+            d.rmdir()
+        except OSError:
+            pass
+    try:
+        root.rmdir()
+    except OSError:
+        pass
+
+
+def uninstall(game: str, game_root: Path, mod_id: str, *, force: bool = False,
+              on_log: Log = None, also_removing: "frozenset[str]" = frozenset()) -> None:
+    """also_removing: other mods going in the same batch, whose files there is no
+    point in putting back first."""
     with _MANIFEST_LOCK:
         manifest = load_manifest(game)
         mod = manifest.find(mod_id)
@@ -719,33 +1013,49 @@ def uninstall(game: str, game_root: Path, mod_id: str, *, force: bool = False) -
 
         # Loose files can sit on a patcher-style entry too (a mod with both
         # parts), so clean them up whatever the entry's kind is.
-        if mod.deploy_kind == DeployKind.LOOSE.value or mod.deployed_files:
-            if mod.state == ModState.DISABLED.value:
-                shutil.rmtree(_disabled_root(game, mod_id), ignore_errors=True)
-            else:
-                for df in mod.deployed_files:
-                    p = _safe_join(game_root, df.rel_path)
+        if mod.state != ModState.DISABLED.value:
+            gone: list[str] = []
+            for df in mod.deployed_files:
+                p = _safe_join(game_root, df.rel_path)
+                try:
                     if p.exists():
-                        try:
-                            if _sha256(p) == df.sha256:
-                                p.unlink()
-                        except OSError:
-                            pass
-                shutil.rmtree(_disabled_root(game, mod_id), ignore_errors=True)
+                        if _sha256(p) != df.sha256:
+                            continue
+                        p.unlink()
+                    gone.append(df.rel_path)
+                except OSError:
+                    pass
+            mod.enabled = False
+            _give_back(game, game_root, manifest, mod, gone, on_log, also_removing)
+        shutil.rmtree(_disabled_root(game, mod_id), ignore_errors=True)
 
-        shutil.rmtree(_backup_root(game, mod_id), ignore_errors=True)
+        _pass_on_backups(game, manifest, mod)
         manifest.mods = [m for m in manifest.mods if m.id != mod_id]
         save_manifest(manifest)
 
 
-def reorder(game: str, ordered_ids: list[str]) -> GameManifest:
+def reorder(game: str, ordered_ids: list[str],
+            game_root: "Path | None" = None) -> GameManifest:
+    """Change which mod wins. With game_root, files whose winner changed are
+    swapped in the game too."""
     with _MANIFEST_LOCK:
         manifest = load_manifest(game)
+        before = {k: v[-1] for k, v in _owners(manifest).items() if len(v) > 1}
         index = {mid: i for i, mid in enumerate(ordered_ids)}
         for m in manifest.mods:
             if m.id in index:
                 m.load_order = index[m.id]
         manifest.mods.sort(key=lambda m: m.load_order)
+        manifest.next_load_order = max(
+            [manifest.next_load_order, *(m.load_order + 1 for m in manifest.mods)])
+        after = _owners(manifest) if game_root else {}
+        for key, (old, old_file) in before.items():
+            new, new_file = after.get(key, [(old, old_file)])[-1]
+            stored = _stored_copy(game, new, new_file)
+            dest = _safe_join(game_root, old_file.rel_path) if game_root else None
+            if new is not old and stored and _is_copy(
+                    dest, old_file, _stored_copy(game, old, old_file)):
+                shutil.copy2(stored, _long(dest))
         save_manifest(manifest)
         return manifest
 
@@ -800,7 +1110,7 @@ def _conflict_explanation(
         ),
     }.get(ctype, f"\"{winner}\" and {others} both write the same file; one overrides the other.")
     rec = ("If this causes problems, check which mod should provide this file "
-           "and disable the other - or adjust load order so the intended one wins.")
+           "and disable the other, or install the one you want to win last.")
     return base, rec
 
 
@@ -859,16 +1169,12 @@ def compute_conflicts(game: str, include_info: bool = False) -> list[dict]:
     for mod in manifest.mods:
         if not mod.enabled:
             continue
-        if mod.deploy_kind == DeployKind.LOOSE.value:
-            for df in mod.deployed_files:
-                key = df.rel_path.lower()
-                display.setdefault(key, df.rel_path)
-                owners.setdefault(key, []).append((mod.load_order, mod, "loose"))
-        else:
-            for bf in mod.baked_files:
-                key = bf.rel_path.lower()
-                display.setdefault(key, bf.rel_path)
-                owners.setdefault(key, []).append((mod.load_order, mod, "baked"))
+        # A mod with a patcher part and a loose-file part has both lists.
+        for files, kind in ((mod.deployed_files, "loose"), (mod.baked_files, "baked")):
+            for f in files:
+                key = f.rel_path.lower()
+                display.setdefault(key, f.rel_path)
+                owners.setdefault(key, []).append((mod.load_order, mod, kind))
 
     conflicts: list[dict] = []
     for key, parts in owners.items():
@@ -899,7 +1205,7 @@ def compute_conflicts(game: str, include_info: bool = False) -> list[dict]:
         else:
             severity = "warning"
 
-        winner = parts_sorted[0][1]
+        winner = parts_sorted[-1][1]        # the last one installed wrote over the rest
         seen_logical: set[str] = set()
         participants = []
         for _, m, _k in parts_sorted:
@@ -1074,6 +1380,18 @@ def _dir_size(path: Path) -> int:
     return total
 
 
+def cache_refs(game: str) -> set[str]:
+    """What the download folders of the mods in a library are named after. A mod
+    added from a file is recorded by that file's path, not by its folder."""
+    return {f"local:{slugify(m.name) or 'mod'}" if m.source_type == "import" else str(m.source_ref)
+            for m in load_manifest(game).mods if m.source_ref}
+
+
+def _cache_in_use(folder: str, refs: set) -> bool:
+    """Whether a download folder ("<source_ref>_<slug>") belongs to one of these mods."""
+    return any(folder.startswith(download_folder_name(r)) for r in refs if r)
+
+
 def cache_stats(download_dir: Path, in_use_refs: "Optional[set]" = None) -> dict:
     """
     Summarise the downloaded-mod cache.
@@ -1097,11 +1415,7 @@ def cache_stats(download_dir: Path, in_use_refs: "Optional[set]" = None) -> dict
         if not d.is_dir():
             continue
         size = _dir_size(d)
-        # Folders are named "<source_ref>_<slug>" by the pipeline.
-        ref = d.name.split("_", 1)[0]
-        used = any(d.name.startswith(download_folder_name(r)) for r in in_use_refs)
-        # Preserve recognition of folders created by older releases.
-        used = used or ref in in_use_refs or f"guide:{ref.replace('guide', '')}" in in_use_refs
+        used = _cache_in_use(d.name, in_use_refs)
         total += size
         if used:
             in_use_bytes += size
@@ -1135,7 +1449,7 @@ def clear_cache(download_dir: Path, keep_refs: "Optional[set]" = None,
         if wanted:
             if d.name not in wanted:
                 continue
-        elif d.name.split("_", 1)[0] in keep_refs:
+        elif _cache_in_use(d.name, keep_refs):
             continue
         size = _dir_size(d)
         try:
@@ -1162,8 +1476,23 @@ def _baseline_dir(game: str) -> Path:
     return cfg.CONFIG_DIR / "baseline" / game
 
 
-def has_baseline(game: str) -> bool:
-    return (_baseline_dir(game) / "manifest.json").exists()
+def has_baseline(game: str, game_root: "Path | None" = None) -> bool:
+    """
+    Whether there is a clean snapshot. With game_root, one taken of a different
+    folder does not count, unless mods are installed: then the player most likely
+    moved the game, and a new snapshot would record those mods as "clean".
+    """
+    path = _baseline_dir(game) / "manifest.json"
+    if not path.exists():
+        return False
+    if game_root is None or load_manifest(game).mods:
+        return True
+    import json
+    try:
+        taken_of = json.loads(path.read_text(encoding="utf-8")).get("game_root", "")
+        return not taken_of or Path(taken_of).resolve() == Path(game_root).resolve()
+    except (OSError, ValueError):
+        return True
 
 
 def capture_baseline(game: str, game_root: Path, force: bool = False) -> dict:
@@ -1182,7 +1511,7 @@ def capture_baseline(game: str, game_root: Path, force: bool = False) -> dict:
     import json
 
     root = _baseline_dir(game)
-    if root.exists() and not force:
+    if (root / "manifest.json").exists() and not force:
         return {"ok": False, "error": "baseline_exists",
                 "captured_at": json.loads((root / "manifest.json").read_text(
                     encoding="utf-8")).get("captured_at")}
@@ -1251,6 +1580,8 @@ def reset_to_vanilla(game: str, game_root: Path,
                 except OSError as e:
                     log(f"Could not remove {sub}/{f.name}: {e}")
 
+    _restore_originals(game, game_root, data)
+
     for name in data.get("files", []):
         src = root / name
         if src.is_file():
@@ -1279,6 +1610,28 @@ def reset_to_vanilla(game: str, game_root: Path,
         f"{result['modules_removed']} from Modules; restored "
         f"{', '.join(result['restored']) or 'nothing'}.")
     return result
+
+
+def _restore_originals(game: str, game_root: Path, baseline: dict) -> None:
+    """Undo what mods did to files the baseline only knows by name (modules) or
+    not at all (movies, music): remove theirs, put back what they replaced."""
+    listed = {f"{sub}/{n}".lower() for sub in ("override", "modules") for n in baseline.get(sub, [])}
+    first: dict[str, str] = {}
+    for m in sorted(load_manifest(game).mods, key=lambda x: x.load_order):
+        for f in m.deployed_files:
+            key = f.rel_path.lower()
+            if f.backup_rel:
+                first.setdefault(key, f.backup_rel)
+            if m.enabled and not key.startswith(("override/", "modules/")) and "/" in key:
+                p = _safe_join(game_root, f.rel_path)
+                try:
+                    if p.is_file() and _sha256(p) == f.sha256:
+                        p.unlink()
+                except OSError:
+                    pass
+    for key, backup in first.items():
+        if key in listed or not key.startswith(("override/", "modules/")):
+            _move_back(game, game_root, key if "/" not in key else backup.split("/", 1)[1], backup)
 
 
 BULK_ACTIONS = ("dismiss", "undismiss", "disable_losers")
@@ -1401,14 +1754,15 @@ def conflict_counts_by_mod(conflicts: list[dict]) -> dict[str, int]:
 # Import any local mod (archive or folder)
 # ---------------------------------------------------------------------------
 
-def detect_import(archive_or_dir: Path):
-    """Extract (if needed) + detect. Returns (extracted_dir, InstallPlan)."""
+def detect_import(archive_or_dir: Path, dest: "Path | None" = None):
+    """Extract (if needed) + detect. Returns (extracted_dir, InstallPlan). dest is
+    where to unpack an archive; beside it when left out."""
     from installer.detector import detect
     from installer.extractor import extract
 
     p = Path(archive_or_dir)
     if p.is_file():
-        extracted = extract(p)
+        extracted = extract(p, dest)
     else:
         extracted = p
     return extracted, detect(extracted)

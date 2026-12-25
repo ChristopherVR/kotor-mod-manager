@@ -32,9 +32,10 @@ from installer.config_loader import (
     get_strategy_config,
     get_execution_config,
 )
-from installer.runner import PatcherError, run_holopatcher, run_tslpatcher
+from installer.runner import (PatcherCancelled, PatcherError, run_holopatcher,
+                              run_tslpatcher)
 from installer import ui_automation
-from installer.pathcase import rglob_ci
+from installer.detector import find_tslpatchdata
 
 ProgressCallback = Callable[[str], None]
 
@@ -64,9 +65,9 @@ def _find_tslpatchdata(mod_root: Path, exe: Optional[Path]) -> Optional[Path]:
         if candidate.is_dir():
             return candidate
     # Search the mod tree
-    for p in rglob_ci(mod_root, "tslpatchdata"):
-        if p.is_dir():
-            return p
+    found = find_tslpatchdata(mod_root)
+    if found:
+        return found
     # Some very old mods put changes.ini at root with no tslpatchdata folder
     if (mod_root / "changes.ini").exists():
         return mod_root
@@ -191,6 +192,8 @@ def _try_holopatcher_shim(
     option_hint: str,
     cb: Optional[ProgressCallback],
     directives=None,
+    stop_event=None,
+    option_key: str = "",
 ) -> StrategyResult:
     holo = find_system_holopatcher()
     if not holo:
@@ -201,9 +204,11 @@ def _try_holopatcher_shim(
         raise PatcherError("No tslpatchdata/ found for HoloPatcher shim")
 
     _normalize_namespaces_ini(tslpatchdata, cb)
-    ns_index = resolve_namespace_index(tslpatchdata, option_hint, cb, directives)
+    keys = [key for key, _name in _parse_namespace_options(tslpatchdata)]
+    ns_index = (keys.index(option_key) if option_key in keys
+                else resolve_namespace_index(tslpatchdata, option_hint, cb, directives))
     _log(f"  [shim] Using headless HoloPatcher: {holo.name}", cb)
-    run_holopatcher(holo, game_dir, tslpatchdata, ns_index, cb)
+    run_holopatcher(holo, game_dir, tslpatchdata, ns_index, cb, stop_event=stop_event)
     return StrategyResult(True, "holopatcher_shim")
 
 
@@ -242,10 +247,11 @@ def _try_gui_manual(
     game_dir: Path,
     cb: Optional[ProgressCallback],
     on_waiting: Optional[Callable[[], None]],
+    stop_event=None,
 ) -> StrategyResult:
     if not exe or not exe.exists():
         raise PatcherError("TSLPatcher.exe not found for manual GUI")
-    run_tslpatcher(exe, game_dir, cb, on_waiting)
+    run_tslpatcher(exe, game_dir, cb, on_waiting, stop_event)
     return StrategyResult(True, "gui_manual", needs_user_gui=True)
 
 
@@ -270,6 +276,8 @@ def run_tslpatcher_cascade(
     cb: Optional[ProgressCallback] = None,
     on_waiting: Optional[Callable[[], None]] = None,
     allow_manual: bool = True,
+    stop_event=None,
+    option_key: str = "",
 ) -> StrategyResult:
     """
     Execute a TSLPatcher mod using the configured strategy cascade.
@@ -281,6 +289,8 @@ def run_tslpatcher_cascade(
     directives: parsed build-guide directives (preferred namespace selection)
     on_waiting: called if we fall back to gui_manual (UI shows a banner)
     allow_manual: if False, never fall back to the GUI (fully unattended runs)
+    stop_event: when set, ends the patcher and raises PatcherCancelled
+    option_key: the exact option the player picked, over any hint
 
     Returns the StrategyResult of the first strategy that succeeds.
     Raises PatcherError if every strategy fails.
@@ -291,18 +301,23 @@ def run_tslpatcher_cascade(
     for strategy in order:
         if strategy == "gui_manual" and not allow_manual:
             continue
+        if stop_event and stop_event.is_set():
+            raise PatcherCancelled("Installation cancelled.")
         try:
             _log(f"  → Strategy: {strategy}", cb)
             if strategy == "holopatcher_shim":
-                return _try_holopatcher_shim(mod_root, exe, game_dir, option_hint, cb, directives)
+                return _try_holopatcher_shim(mod_root, exe, game_dir, option_hint, cb,
+                                            directives, stop_event, option_key)
             elif strategy == "win32_automation":
                 return _try_win32_automation(exe, game_dir, cb)
             elif strategy == "pywinauto_automation":
                 return _try_pywinauto_automation(exe, game_dir, cb)
             elif strategy == "gui_manual":
-                return _try_gui_manual(exe, game_dir, cb, on_waiting)
+                return _try_gui_manual(exe, game_dir, cb, on_waiting, stop_event)
             else:
                 _log(f"  Unknown strategy '{strategy}' - skipping", cb)
+        except PatcherCancelled:
+            raise
         except ui_automation.AutomationError as e:
             errors.append(f"{strategy}: {e}")
             _log(f"  ✗ {strategy} failed: {e}", cb)

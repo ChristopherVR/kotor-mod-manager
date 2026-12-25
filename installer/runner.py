@@ -3,9 +3,13 @@ Low-level patcher runners.
 - HoloPatcher: fully headless via CLI flags
 - TSLPatcher: GUI launch with game path pre-filled (user clicks Install once)
 """
+import os
+import queue
+import signal
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -14,6 +18,10 @@ ProgressCallback = Callable[[str], None]
 
 class PatcherError(Exception):
     pass
+
+
+class PatcherCancelled(PatcherError):
+    """The player pressed Stop. Never a reason to try another way of installing."""
 
 
 def _log(msg: str, cb: Optional[ProgressCallback]) -> None:
@@ -59,6 +67,67 @@ def _scan_patcher_output(text: str) -> Optional[str]:
     return None
 
 
+def _kill_tree(proc: subprocess.Popen) -> None:
+    """End a patcher and whatever it started. HoloPatcher is a self-unpacking
+    program: the process we launch only waits for the one doing the work, and
+    ending just the first leaves the second changing the game."""
+    try:
+        if sys.platform == "win32":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                           capture_output=True, timeout=15,
+                           creationflags=subprocess.CREATE_NO_WINDOW)
+        else:
+            os.killpg(proc.pid, signal.SIGKILL)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    if proc.poll() is None:
+        proc.kill()
+    try:
+        proc.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+def _stream_output(proc: subprocess.Popen, on_line: ProgressCallback, quiet_limit: float,
+                   stop_event: Optional[threading.Event]) -> None:
+    """
+    Pass a patcher's output on, line by line, until it ends.
+
+    Reading happens on another thread, because a read blocks until there is
+    something to read: a patcher that hung without a word could be neither
+    stopped nor timed out. quiet_limit is seconds without any output, so a big
+    mod that is still reporting progress is never cut off.
+    """
+    lines: "queue.Queue[Optional[str]]" = queue.Queue()
+
+    def read() -> None:
+        try:
+            for line in proc.stdout:
+                lines.put(line)
+        except (OSError, ValueError):
+            pass
+        lines.put(None)
+
+    threading.Thread(target=read, name="patcher-output", daemon=True).start()
+    heard = time.monotonic()
+    while True:
+        if stop_event and stop_event.is_set():
+            _kill_tree(proc)
+            raise PatcherCancelled("Installation cancelled.")
+        try:
+            line = lines.get(timeout=0.2)
+        except queue.Empty:
+            if time.monotonic() - heard > quiet_limit:
+                _kill_tree(proc)
+                raise PatcherError(f"HoloPatcher timed out: nothing happened for "
+                                   f"{quiet_limit:.0f} seconds.")
+            continue
+        if line is None:
+            return
+        heard = time.monotonic()
+        on_line(line)
+
+
 # ------------------------------------------------------------------
 # HoloPatcher - fully headless
 # ------------------------------------------------------------------
@@ -87,7 +156,8 @@ def run_holopatcher(
     """
     Run HoloPatcher headlessly, streaming its output line by line to cb.
     namespace_index: 0-based index into namespaces.ini options.
-    stop_event: when set, terminates the subprocess and raises PatcherError.
+    timeout: seconds the patcher may go without any output before it is ended.
+    stop_event: when set, ends the patcher and raises PatcherCancelled.
     """
     # A mod's own HoloPatcher.exe is a Windows program: it cannot run here. The
     # app ships the same engine for this system, so use that instead.
@@ -130,36 +200,30 @@ def run_holopatcher(
             stderr=subprocess.STDOUT,  # merge stderr so one stream to read
             text=True,
             errors="replace",
+            start_new_session=sys.platform != "win32",  # so its children end with it
         )
     except FileNotFoundError:
         raise PatcherError(f"Could not launch HoloPatcher: {exe}")
 
     all_lines: list[str] = []
-    try:
-        assert proc.stdout is not None
-        for raw_line in proc.stdout:
-            stripped = raw_line.rstrip()
-            if stripped:
-                _log(f"  {stripped}", cb)
-                all_lines.append(stripped)
-            if stop_event and stop_event.is_set():
-                proc.terminate()
-                try:
-                    proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                raise PatcherError("Installation cancelled.")
-    except PatcherError:
-        raise
-    except Exception as e:
-        proc.kill()
-        raise PatcherError(f"Error reading HoloPatcher output: {e}") from e
+
+    def on_line(raw: str) -> None:
+        stripped = raw.rstrip()
+        if stripped:
+            _log(f"  {stripped}", cb)
+            all_lines.append(stripped)
 
     try:
+        _stream_output(proc, on_line, timeout, stop_event)
         proc.wait(timeout=max(1, timeout))
+    except PatcherError:
+        raise
     except subprocess.TimeoutExpired:
-        proc.kill()
+        _kill_tree(proc)
         raise PatcherError(f"HoloPatcher timed out after {timeout}s")
+    except Exception as e:
+        _kill_tree(proc)
+        raise PatcherError(f"Error reading HoloPatcher output: {e}") from e
 
     combined = "\n".join(all_lines)
 
@@ -188,6 +252,7 @@ def run_tslpatcher(
     game_dir: Path,
     cb: Optional[ProgressCallback] = None,
     on_waiting: Optional[Callable[[], None]] = None,
+    stop_event: Optional[threading.Event] = None,
 ) -> None:
     """
     Launch TSLPatcher.exe and wait for it to close.
@@ -223,5 +288,12 @@ def run_tslpatcher(
     if on_waiting:
         on_waiting()
 
-    proc.wait()
+    while True:
+        try:
+            proc.wait(timeout=0.5)
+            break
+        except subprocess.TimeoutExpired:
+            if stop_event and stop_event.is_set():
+                # The player is at this window, so leave closing it to them.
+                raise PatcherCancelled("Installation cancelled.")
     _log(f"[TSLPatcher] Closed (exit {proc.returncode}).", cb)

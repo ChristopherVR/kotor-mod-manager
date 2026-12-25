@@ -27,6 +27,7 @@ from backend.models import (
 from installer import mod_manager
 from installer.detector import InstallMethod
 from installer.download_paths import download_folder_name
+from installer.mod_ids import current_id, slugify
 
 library_router = APIRouter(prefix="/api", tags=["library"])
 
@@ -91,7 +92,7 @@ def _build_entry(build_key: Optional[str], file_id: str) -> Optional[tuple[str, 
         with open(cfg.CONFIG_DIR / "cache" / "build_lists.json", encoding="utf-8") as f:
             entry = json.load(f).get(build_key, {}).get("data", [])
         for m in entry:
-            if m.get("file_id") == file_id:
+            if current_id(m.get("file_id", ""), m.get("name", "")) == file_id:
                 return m.get("source_host", ""), m.get("url", "")
     except (OSError, ValueError, AttributeError):
         pass
@@ -100,7 +101,7 @@ def _build_entry(build_key: Optional[str], file_id: str) -> Optional[tuple[str, 
 
 def _source_of(mod) -> tuple[str, str]:
     """Where an installed mod came from. Mods installed before the host was
-    recorded are worked out: a numeric id is DeadlyStream, and a guide:<n> id is
+    recorded are worked out: a numeric id is DeadlyStream, and a guide: id is
     looked up in its build list (empty when that is not available)."""
     if mod.source_host:
         return mod.source_host, mod.source_url
@@ -145,7 +146,7 @@ def get_library(game: str = Query("KOTOR1"), profile: str = Query("")) -> dict:
 def baseline_status(game: str = Query("KOTOR1"), profile: str = Query("")) -> dict:
     """Whether a clean snapshot exists to reset back to."""
     scope, root, _gt = _resolve(game, profile)
-    return {"has_baseline": mod_manager.has_baseline(scope),
+    return {"has_baseline": mod_manager.has_baseline(scope, root),
             "game_path": str(root) if root else ""}
 
 
@@ -184,6 +185,10 @@ def open_mod_folder(mod_id: str, game: str = Query("KOTOR1"), profile: str = Que
 # ---------------------------------------------------------------------------
 # Enable / disable / uninstall
 # ---------------------------------------------------------------------------
+
+def _warn(message: str) -> None:
+    _publish({"type": "log", "message": message, "tag": "warning"})
+
 
 def _guard_not_running():
     if _state and _state.pipeline and _state.pipeline.is_running:
@@ -226,7 +231,7 @@ def _toggle(mod_id: str, game: str, profile: str, action: str):
         return JSONResponse(status_code=400, content={"ok": False, "error": "game_path_required"})
     try:
         fn = mod_manager.enable if action == "enable" else mod_manager.disable
-        mod = fn(scope, root, mod_id)
+        mod = fn(scope, root, mod_id, on_log=_warn)
     except mod_manager.ModNotToggleableError as e:
         return JSONResponse(status_code=409, content={"ok": False, "error": "not_toggleable", "message": str(e)})
     except mod_manager.ModManagerError as e:
@@ -246,9 +251,7 @@ def _toggle(mod_id: str, game: str, profile: str, action: str):
 def get_cache(game: str = Query("KOTOR1"), profile: str = Query("")) -> dict:
     """What the downloaded-mod cache currently holds."""
     scope, _root, _gt = _resolve(game, profile)
-    refs = {str(m.source_ref) for m in mod_manager.load_manifest(scope).mods
-            if m.source_ref}
-    return mod_manager.cache_stats(_download_dir(), in_use_refs=refs)
+    return mod_manager.cache_stats(_download_dir(), in_use_refs=mod_manager.cache_refs(scope))
 
 
 @library_router.post("/cache/open")
@@ -296,10 +299,7 @@ def clear_cache(req: ClearCacheRequest, game: str = Query("KOTOR1"),
     if busy:
         return busy
     scope, _root, _gt = _resolve(game, profile)
-    keep = set()
-    if req.keep_installed:
-        keep = {str(m.source_ref) for m in mod_manager.load_manifest(scope).mods
-                if m.source_ref}
+    keep = mod_manager.cache_refs(scope) if req.keep_installed else set()
 
     _publish({"type": "log", "message": "Clearing cached downloads…",
               "tag": "info"})
@@ -409,7 +409,8 @@ def bulk_uninstall(req: BulkModRequest,
         _publish({"type": "log",
                   "message": f"[{i}/{total}] Removing {name}…", "tag": "muted"})
         try:
-            mod_manager.uninstall(scope, root, mod_id, force=req.force)
+            mod_manager.uninstall(scope, root, mod_id, force=req.force, on_log=_warn,
+                                  also_removing=frozenset(targets[i:]))
             removed.append(name)
         except mod_manager.ModManagerError as e:
             failed.append({"mod": name, "reason": str(e)[:160]})
@@ -466,7 +467,11 @@ def bulk_toggle(req: BulkModRequest, action: str = Query("disable"),
     names = {m.id: m.name for m in manifest.mods}
     fn = mod_manager.enable if action == "enable" else mod_manager.disable
     changed, failed = [], []
-    targets = sorted(set(req.mod_ids or []))
+    # Oldest first when switching on, newest first when switching off, so the file
+    # left in the game is always the one the install order asks for.
+    order = {m.id: m.load_order for m in manifest.mods}
+    targets = sorted(set(req.mod_ids or []), key=lambda i: order.get(i, 0),
+                     reverse=action == "disable")
     total = len(targets)
     _publish({"type": "log",
               "message": f"{action.capitalize()[:-1]}ing {total} mod(s)…",
@@ -474,7 +479,7 @@ def bulk_toggle(req: BulkModRequest, action: str = Query("disable"),
     for i, mod_id in enumerate(targets, 1):
         name = names.get(mod_id, mod_id)
         try:
-            fn(scope, root, mod_id)
+            fn(scope, root, mod_id, on_log=_warn)
             changed.append(name)
             _publish({"type": "library", "event": "bulk_progress", "action": action,
                       "current": i, "total": total, "mod": name})
@@ -517,7 +522,7 @@ def uninstall_mod(mod_id: str, req: UninstallRequest,
     if not root or not root.exists():
         return JSONResponse(status_code=400, content={"ok": False, "error": "game_path_required"})
     try:
-        mod_manager.uninstall(scope, root, mod_id, force=req.force)
+        mod_manager.uninstall(scope, root, mod_id, force=req.force, on_log=_warn)
     except mod_manager.ModManagerError as e:
         return JSONResponse(status_code=409, content={"ok": False, "error": "baked_no_backup", "message": str(e)})
     _publish({"type": "library", "event": "changed", "profile": scope})
@@ -526,8 +531,12 @@ def uninstall_mod(mod_id: str, req: UninstallRequest,
 
 @library_router.post("/library/reorder")
 def reorder_mods(req: ReorderRequest, profile: str = Query("")) -> dict:
-    scope, _root, _gt = _resolve(req.game, profile)
-    manifest = mod_manager.reorder(scope, req.ordered_ids)
+    busy = _guard_not_running()
+    if busy:
+        return busy
+    scope, root, _gt = _resolve(req.game, profile)
+    manifest = mod_manager.reorder(scope, req.ordered_ids,
+                                   root if root and root.exists() else None)
     conflicts = mod_manager.compute_conflicts(scope)
     counts = mod_manager.conflict_counts_by_mod(conflicts)
     mods = sorted(manifest.mods, key=lambda m: m.load_order)
@@ -586,65 +595,79 @@ def resolve_conflicts(req: ResolveConflictsRequest,
 _ARCHIVE_EXTS = (".zip", ".7z", ".rar", ".7zip")
 
 
-def _import_and_record(scope: str, root: Path, game_type: str, src: Path,
-                       name: str, option_hint: str, unattended: bool) -> None:
-    """Detect → install → record one archive/folder. Emits log + library events."""
-    from installer.installer import install
-    from installer.patcher_strategy import run_tslpatcher_cascade
-    from installer.runner import run_holopatcher
-    from installer.pipeline import loose_mappings
+def _import_job(game_type: str, src: Path, name: str = "", option_hint: str = ""):
+    """A file or folder of the player's, as a mod the installer can take."""
+    from scraper.build_scraper import BuildMod
+    name = name or (src.name if src.is_dir() else src.stem)
+    slug = slugify(name)
+    return BuildMod(
+        install_order=1, file_id=f"local:{slug or 'mod'}", slug=slug, name=name, url=str(src),
+        game=game_type, section="", category="", note="", option_hint=option_hint,
+        install_method_hint="", build_key="", source_host="local")
 
-    def log(msg, tag=""):
-        _publish({"type": "log", "message": msg, "tag": tag})
 
-    try:
-        extracted, plan = mod_manager.detect_import(src)
-        if plan.method == InstallMethod.MANUAL:
-            log(f"Skipped '{name}': needs manual installation.", "warning")
-            return
-        log(f"Importing: {name} ({plan.method.name})")
-        baked = plan.method in (InstallMethod.TSLPATCHER, InstallMethod.HOLOPATCHER)
-        if baked:
-            before = mod_manager.snapshot_targets(root)
-            if plan.method == InstallMethod.HOLOPATCHER:
-                exe = plan.holopatcher_exe
-                tslpatchdata = exe.parent / "tslpatchdata" if exe else None
-                run_holopatcher(exe, root, tslpatchdata, 0, lambda m: log(f"  {m}", "muted"))
-            else:
-                run_tslpatcher_cascade(
-                    mod_root=plan.mod_root, exe=plan.tslpatcher_exe, game_dir=root,
-                    option_hint=option_hint, cb=lambda m: log(f"  {m}", "muted"),
-                    allow_manual=not unattended,
-                )
-            after = mod_manager.snapshot_targets(root)
-            rec = mod_manager.record_install(
-                scope, root, name=name, install_method=plan.method.name,
-                source_type="import", source_ref=str(src),
-                deploy_kind=mod_manager.DeployKind.BAKED.value,
-                snapshot_before=before, snapshot_after=after, option_hint=option_hint,
-                readme_text=plan.readme_text, game_type=game_type,
-            )
-        else:
-            mappings = loose_mappings(plan)
-            pre_existing = {rel for (rel, _s) in mappings if (root / rel).exists()}
-            install(plan, root, lambda m: log(f"  {m}", "muted"))
-            rec = mod_manager.record_install(
-                scope, root, name=name, install_method=plan.method.name,
-                source_type="import", source_ref=str(src),
-                deploy_kind=mod_manager.DeployKind.LOOSE.value,
-                plan_file_mappings=mappings, pre_existing=pre_existing,
-                option_hint=option_hint, readme_text=plan.readme_text, game_type=game_type,
-            )
-        log(f"Imported '{name}'.", "success")
-        _publish({"type": "library", "event": "imported", "profile": scope,
-                  "mod": installed_mod_to_dict(rec)})
-    except Exception as e:
-        log(f"Import failed for '{name}': {e}", "error")
-        _publish({"type": "library", "event": "import_failed", "error": str(e)})
+def _start_import(scope: str, root: Path, game_type: str, jobs: list, unattended: bool,
+                  on_finished, unpacked: "tuple | None" = None) -> None:
+    """
+    Install the player's own files the same way as a build.
+
+    Going through the pipeline gives them its checks and its record keeping, and
+    means nothing else can change the game at the same time. unpacked: (folder,
+    plan) of a single job that was examined already.
+    """
+    from installer import screen_size
+    from installer.pipeline import ModStatus, Pipeline
+
+    def on_status(file_id: str, st, detail: str) -> None:
+        _publish({"type": "status", "file_id": file_id, "status": st.name,
+                  "status_label": st.value, "detail": detail})
+
+    conf = cfg.load()
+    pipeline = Pipeline(
+        mods=jobs, game_path=root, download_dir=_download_dir(),
+        client=getattr(_state, "client", None), on_status=on_status,
+        on_log=lambda m, tag: _publish({"type": "log", "message": m, "tag": tag}),
+        on_manual=lambda file_id, name, folder, readme: _publish({
+            "type": "manual", "file_id": file_id, "name": name, "folder": folder,
+            "readme": readme[:4000]}),
+        on_confirm=lambda rid, title, body, options: _publish({
+            "type": "confirm", "id": rid, "title": title, "body": body, "options": options}),
+        auto_unattended=unattended, game_key=scope, game_type=game_type,
+        language=conf.get("language", "en"),
+        screen_resolution=screen_size.choose(conf.get("preferred_resolution", "")))
+    if unpacked:
+        pm = pipeline.mods[0]
+        pm.extracted_paths, pm.plans, pm.unpacked = [unpacked[0]], [unpacked[1]], True
+    if _state is not None:
+        _state.pipeline = pipeline
+    pipeline.start()
+    _publish({"type": "pipeline", "event": "started", "build_key": "", "total": len(jobs)})
+
+    def watch() -> None:
+        pipeline._thread.join()
+        statuses = [pm.status for pm in pipeline.mods]
+        _publish({"type": "pipeline", "event": "finished", "total": len(statuses),
+                  "done": sum(s in (ModStatus.DONE, ModStatus.SKIPPED) for s in statuses),
+                  "errors": statuses.count(ModStatus.ERROR),
+                  "manual": statuses.count(ModStatus.MANUAL)})
+        for pm in pipeline.mods:
+            if pm.status == ModStatus.DONE:
+                rec = next((m for m in mod_manager.load_manifest(scope).mods
+                            if m.source_ref == pm.build_mod.url), None)
+                _publish({"type": "library", "event": "imported", "profile": scope,
+                          "mod": installed_mod_to_dict(rec) if rec else None})
+            elif pm.status == ModStatus.ERROR:
+                _publish({"type": "library", "event": "import_failed", "error": pm.error})
+        on_finished(pipeline)
+
+    threading.Thread(target=watch, name="import-watch", daemon=True).start()
 
 
 @library_router.post("/library/import")
 def import_mod(req: ImportRequest) -> dict:
+    busy = _guard_not_running()
+    if busy:
+        return busy
     scope, root, game_type = _resolve(req.game, req.profile, req.game_path)
     if not root or not root.exists():
         return JSONResponse(status_code=400, content={"ok": False, "error": "game_path_required", "game": req.game})
@@ -653,27 +676,32 @@ def import_mod(req: ImportRequest) -> dict:
     if not src.exists():
         return JSONResponse(status_code=400, content={"ok": False, "error": "path_not_found"})
 
+    job = _import_job(game_type, src, req.name or "", req.option_hint)
     # Detect synchronously so the client learns the method (and manual case) up front.
     try:
-        extracted, plan = mod_manager.detect_import(src)
+        extracted, plan = mod_manager.detect_import(
+            src, _download_dir() / download_folder_name(job.file_id, job.slug) / src.stem)
     except Exception as e:
         return JSONResponse(status_code=400, content={"ok": False, "error": f"detect_failed: {e}"})
     if plan.method == InstallMethod.MANUAL:
         return {"ok": False, "error": "manual",
                 "readme": plan.readme_text[:4000], "mod_root": str(plan.mod_root)}
 
-    name = req.name or src.stem
-    threading.Thread(
-        target=_import_and_record,
-        args=(scope, root, game_type, src, name, req.option_hint, req.unattended),
-        daemon=True,
-    ).start()
+    # Unpacking can take a while, and an install may have been started meanwhile.
+    busy = _guard_not_running()
+    if busy:
+        return busy
+    _start_import(scope, root, game_type, [job], req.unattended, lambda _pl: None,
+                  (extracted, plan))
     return JSONResponse(status_code=202, content={"ok": True, "detected_method": plan.method.name})
 
 
 @library_router.post("/library/import-folder")
 def import_folder(req: ImportFolderRequest) -> dict:
     """Batch-import every mod archive in a folder (drag-and-drop a folder of zips)."""
+    busy = _guard_not_running()
+    if busy:
+        return busy
     scope, root, game_type = _resolve(req.game, req.profile, req.game_path)
     if not root or not root.exists():
         return JSONResponse(status_code=400, content={"ok": False, "error": "game_path_required", "game": req.game})
@@ -689,12 +717,19 @@ def import_folder(req: ImportFolderRequest) -> dict:
     if not archives:
         return JSONResponse(status_code=400, content={"ok": False, "error": "no_archives_found"})
 
-    def _run_all():
-        _publish({"type": "log", "message": f"Importing {len(archives)} mod(s) from {folder.name}…", "tag": "info"})
-        for arc in archives:
-            _import_and_record(scope, root, game_type, arc, arc.stem, "", req.unattended)
-        _publish({"type": "library", "event": "import_folder_done", "profile": scope, "count": len(archives)})
-        _publish({"type": "log", "message": f"Folder import complete ({len(archives)} archive(s)).", "tag": "success"})
+    from installer.pipeline import ModStatus
+    from scraper.build_scraper import _make_ids_unique
+    jobs = [_import_job(game_type, arc) for arc in archives]
+    for i, job in enumerate(jobs, 1):
+        job.install_order = i
+    _make_ids_unique(jobs)
 
-    threading.Thread(target=_run_all, daemon=True).start()
+    def finished(pipeline) -> None:
+        done = sum(pm.status == ModStatus.DONE for pm in pipeline.mods)
+        _publish({"type": "library", "event": "import_folder_done", "profile": scope,
+                  "count": done})
+
+    _publish({"type": "log", "message": f"Importing {len(jobs)} mod(s) from {folder.name}...",
+              "tag": "info"})
+    _start_import(scope, root, game_type, jobs, req.unattended, finished)
     return JSONResponse(status_code=202, content={"ok": True, "count": len(archives)})

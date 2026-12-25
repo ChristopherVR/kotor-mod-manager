@@ -133,6 +133,8 @@ def install(
         _log(f"  Installing variant: {chosen_label}", cb)
         shutil.copy2(chosen_path, dest)
         _log(f"  dialog.tlk installed to game root.", cb)
+        if plan.file_mappings:
+            _copy_files(plan, game_path, cb)
 
     # --------------------------------------------------------------- Multi-variant (TLK)
     elif method == InstallMethod.MULTI_VARIANT:

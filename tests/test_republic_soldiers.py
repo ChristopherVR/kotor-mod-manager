@@ -47,7 +47,7 @@ def _soldier_fix(tmp_path):
 
 
 def _install(p, pm, root):
-    pm.extracted_paths = [root]
+    pm.archive_paths = [root]
     p._extract_and_install(pm)
     assert pm.status == ModStatus.DONE, pm.error
 

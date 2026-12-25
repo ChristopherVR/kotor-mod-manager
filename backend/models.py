@@ -109,7 +109,27 @@ class ActiveProfileRequest(BaseModel):
 class AddBuildRequest(BaseModel):
     label: str
     game: str            # "KOTOR1" | "KOTOR2"
-    url: str             # a neocities-style build guide page to scrape
+    url: str = ""        # a build guide page to read
+    sources: list[str] = []   # official builds to start from
+
+
+class AddBuildModRequest(BaseModel):
+    url: str             # a link, or a file or folder on this computer
+    name: str = ""
+    after: str = ""      # file_id of the mod to install it after; empty = last
+
+
+class BuildModRequest(BaseModel):
+    file_id: str
+
+
+class BuildModRulesRequest(BaseModel):
+    file_id: str
+    rules: dict = {}     # see installer.build_plan.clean_rules; empty clears them
+
+
+class ImportBuildRequest(BaseModel):
+    path: str
 
 
 class SourceSiteRequest(BaseModel):
@@ -194,6 +214,12 @@ def build_mod_to_dict(m: BuildMod) -> dict:
         "auto_downloadable": m.auto_downloadable,
         "patch_urls": m.patch_urls,
     }
+
+
+def needs_deadlystream(m: BuildMod) -> bool:
+    """Whether installing this mod takes a DeadlyStream sign-in. The game program
+    file patches do too: they start from a file that is hosted there."""
+    return m.source_host == "deadlystream" or bool(m.directives.tool_step)
 
 
 def pipeline_mod_to_dict(pm: PipelineMod) -> dict:

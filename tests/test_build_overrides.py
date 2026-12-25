@@ -36,9 +36,9 @@ def test_unknown_build_is_left_untouched():
     assert build_overrides.apply(dirs, "k2_full", "1333").file_only == ["keep me"]
 
 
-def test_non_deadlystream_mods_are_keyed_by_guide_position():
+def test_non_deadlystream_mods_are_keyed_by_name():
     """Nexus/MEGA-hosted mods carry rules even though they have no file id."""
-    out = build_overrides.apply(Directives(), "k1_spoilerfree", "", guide_index=15)
+    out = build_overrides.apply(Directives(), "k1_spoilerfree", "guide:ultimate-taris-high-resolution")
     assert out.pre_install_delete == ["LSI_win01.tpc", "LSI_box01.tpc"]
 
 
@@ -104,20 +104,22 @@ def test_kebla_yurt_deletes_the_txi_alongside_the_texture():
 def test_galaxy_map_installs_its_base_mod_rather_than_asking_the_player():
     """The guide's non-widescreen path is 'install the base mod only', which is
     automatable - so this must not sit as a manual step."""
-    out = build_overrides.apply(Directives(), "k1_spoilerfree", "", guide_index=174)
+    out = build_overrides.apply(Directives(), "k1_spoilerfree",
+                                "guide:galaxy-map-fix-pack-and-hr-menu-patch-situational")
     assert not out.manual_only
     assert "HR Menu Patch" in out.file_except
 
 
 def test_exe_patch_mods_are_done_by_the_app_not_left_manual():
-    for kwargs, step in (({"guide_index": 180}, "laa"), ({"file_id": "1159"}, "hrmenus")):
+    for kwargs, step in (({"file_id": "guide:4gb-patcher"}, "laa"), ({"file_id": "1159"}, "hrmenus")):
         out = build_overrides.apply(Directives(), "k1_spoilerfree", **kwargs)
         assert out.tool_step == step
         assert not out.manual_only
 
 
 def test_duplicate_texture_cleanup_sorts_last():
-    cleanup = build_overrides.apply(Directives(), "k1_spoilerfree", "", guide_index=175)
+    cleanup = build_overrides.apply(Directives(), "k1_spoilerfree",
+                                    "guide:remove-duplicate-tga-tpc-or-an-sh-file-for-linux-mac-users")
     k1cp = build_overrides.apply(Directives(), "k1_spoilerfree", "1258")
     assert cleanup.layer > k1cp.layer
     assert cleanup.layer == max(
@@ -161,7 +163,8 @@ def _pipeline(mods, game_path, tmp_path):
 
 def test_layer_order_puts_the_cleanup_step_after_the_community_patch(tmp_path):
     # Deliberately listed in the wrong order.
-    cleanup = _mod(file_id="x", name="Remove Duplicate TGA/TPC", guide_index=175)
+    cleanup = _mod(file_id="guide:remove-duplicate-tga-tpc-or-an-sh-file-for-linux-mac-users",
+                   name="Remove Duplicate TGA/TPC", guide_index=175)
     k1cp = _mod(file_id="1258", name="KOTOR Community Patch", guide_index=6)
     p = _pipeline([cleanup, k1cp], tmp_path, tmp_path)
     p._apply_layer_order()
@@ -348,7 +351,7 @@ def test_no_overwrite_is_off_by_default(tmp_path):
 
 
 def test_full_build_does_the_program_file_patches_too():
-    assert build_overrides.apply(Directives(), "k1_full", "", guide_index=186).tool_step == "laa"
+    assert build_overrides.apply(Directives(), "k1_full", "guide:4gb-patcher").tool_step == "laa"
     assert build_overrides.apply(Directives(), "k1_full", "1159").tool_step == "hrmenus"
 
 
@@ -358,7 +361,7 @@ def test_full_build_shares_the_cutscene_rules_with_the_spoiler_free_build():
     assert any("30fps" in n for n in full.manual_notes)
     assert full == build_overrides.apply(Directives(), "k1_spoilerfree", "2380")
 
-    other = build_overrides.apply(Directives(), "k1_full", "", guide_index=197)
+    other = build_overrides.apply(Directives(), "k1_full", "guide:kotor-remastered-cutscenes")
     assert other.skip_if == ["K1 Cutscenes Rescaled"]
 
 
@@ -379,8 +382,8 @@ def test_taris_reskin_keeps_only_parts_one_and_two_in_both_k1_builds():
              "LTS_sky0002.tga", "LTS_sky0003.tga", "LTS_SKY0004.tga", "LTS_SKY0004Fix.tga",
              "LTS_SKY0005.tga"]
     rels += [f"{base}Taris_Tex_Part1/{n}" for n in skies]
-    for build, order in (("k1_full", 92), ("k1_spoilerfree", 91)):
-        dirs = build_overrides.apply(Directives(), build, "", order)
+    for build in ("k1_full", "k1_spoilerfree"):
+        dirs = build_overrides.apply(Directives(), build, "guide:taris-reskin")
         kept, _ = select_paths(rels, dirs)
         assert sorted(kept) == sorted(r for r in rels
                                       if "Part1/LTS_wall" in r or "Part2/" in r), build

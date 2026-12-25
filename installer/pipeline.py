@@ -10,11 +10,13 @@ For each mod in build order: download (up to 3 at once) → extract → detect �
 - Install-phase progress is reported so the UI can show live status.
 """
 import copy
+import heapq
 import json
 import re
 import shutil
 import threading
 import time
+import zipfile
 from urllib.parse import unquote
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
@@ -24,14 +26,15 @@ from typing import Callable, Optional
 
 from installer.build_directives import _path_matches, match_option_index
 from installer.detector import (InstallMethod, InstallPlan, ModFileMapping,
-                                _collect_loose_files, detect)
+                                _collect_loose_files, detect, find_tslpatchdata,
+                                folder_choices, use_folder)
 from installer.extractor import ExtractionError, extract
-from installer.download_paths import download_folder_name
+from installer.download_paths import adopt_old_folder, download_folder_name
 from installer.installer import InstallError, install
-from installer import cleanlist, mod_matching, texture_dedupe
-from installer.pathcase import resolve_ci, rglob_ci
+from installer import build_overrides, cleanlist, mod_matching, texture_dedupe
+from installer.pathcase import CaseResolver, resolve_ci, rglob_ci
 from installer.patcher_strategy import run_tslpatcher_cascade
-from installer.runner import PatcherError, run_holopatcher
+from installer.runner import PatcherCancelled, PatcherError, run_holopatcher
 from scraper.build_scraper import BuildMod
 from scraper.deadlystream import DeadlyStreamClient, DownloadError
 from scraper.variants import families, one_per_family, with_versions
@@ -45,6 +48,17 @@ def _dedupe_keep_order(seq: list) -> list:
         if k and k not in seen:
             seen.add(k)
             out.append(s)
+    return out
+
+
+def _unique(names: list[str]) -> list[str]:
+    """Tell equal labels apart, so an answer always points at one option."""
+    out: list[str] = []
+    for n in names:
+        i, label = 2, n
+        while label in out:
+            label, i = f"{n} ({i})", i + 1
+        out.append(label)
     return out
 
 
@@ -65,7 +79,7 @@ class ModStatus(Enum):
 # one at a time because a free account needs a click per mod; MEGA and Google
 # Drive ration bandwidth per connection.
 _HOST_LIMITS = {"deadlystream": 3, "nexus": 1, "mega": 1, "googledrive": 1,
-                "github": 2, "direct": 2}
+                "github": 2, "direct": 2, "local": 2}
 _DEFAULT_HOST_LIMIT = 1
 # How long one "Mod manager download" click is waited for before giving up.
 _NXM_CLICK_TIMEOUT = 900
@@ -83,6 +97,47 @@ _DROP_ARCHIVES = (".zip", ".7z", ".rar")
 # wait (a Nexus click, say): installs run in build order, but every other download
 # carries on, and the archives stay on disk either way.
 _DOWNLOAD_WORKERS = sum(_HOST_LIMITS.values()) + 2 * _DEFAULT_HOST_LIMIT
+
+
+# Mods unpacked while earlier ones install, and how far ahead that may get.
+_UNPACK_WORKERS = 2
+_UNPACK_AHEAD = 6
+# Free space to leave on a drive, on top of what a mod itself needs.
+_SPACE_MARGIN = 200 * 1024 * 1024
+# Movie packs whose files are chosen by asking (installer/cutscene_options.py).
+_CUTSCENE_IDS = ("2380", "2503")
+_ARCHIVE_SUFFIXES = {".zip", ".rar", ".7z", ".exe"}
+
+
+def _check_space(folder: Path, need: int, name: str) -> None:
+    """Stop before a drive fills up: a file cut short can crash the game later."""
+    while not folder.exists() and folder != folder.parent:
+        folder = folder.parent
+    try:
+        free = shutil.disk_usage(folder).free
+    except OSError:
+        return
+    if free < need + _SPACE_MARGIN:
+        raise InstallError(
+            f"Not enough free space on {folder.anchor or folder} for {name}: it needs about "
+            f"{(need + _SPACE_MARGIN) / 1024 ** 3:.1f} GB and {free / 1024 ** 3:.1f} GB is free. "
+            f"Free up some space, then press Install again.")
+
+
+def _library_ref(mod: BuildMod) -> str:
+    """How the library knows a mod: by its id, or by the file the player added."""
+    return mod.url if mod.source_host == "local" else mod.file_id
+
+
+def _unpacked_size(archive: Path) -> int:
+    """Exact for a .zip. Other kinds are at least as big as the archive."""
+    try:
+        if archive.suffix.lower() == ".zip":
+            with zipfile.ZipFile(archive) as z:
+                return sum(i.file_size for i in z.infolist())
+        return archive.stat().st_size
+    except (OSError, zipfile.BadZipFile):
+        return 0
 
 
 def _download_host(pm) -> str:
@@ -117,6 +172,11 @@ class PipelineMod:
     extra_except: list[str] = field(default_factory=list)
     # Patcher options to run instead of the guide's usual ones, or None.
     run_options: Optional[list[str]] = None
+    # Unpacked and examined, but not installed yet. What went wrong is kept, and
+    # the log lines too, so both appear at the mod's own turn.
+    unpacked: bool = False
+    unpack_error: str = ""
+    unpack_log: list[tuple[str, str]] = field(default_factory=list)
 
     # Back-compat single-value accessors
     @property
@@ -139,6 +199,75 @@ ProgressCB       = Callable[[str, float, int, int], None]  # (file_id, pct, kb, 
 InstallProgressCB = Callable[[str, float, str], None]      # (file_id, pct, label)
 ManualCB         = Callable[[str, str, str, str], None]     # (file_id, name, folder, readme)
 ConfirmCB        = Callable[[str, str, str, list], None]    # (request_id, title, body, options)
+
+
+class _UnpackAhead:
+    """
+    Unpacks downloaded mods while earlier ones install, nearest turn first.
+
+    Unpacking only touches the downloads folder, so it can overlap an install;
+    the installs themselves stay strictly one after another.
+    """
+
+    def __init__(self, unpack: Callable[["PipelineMod"], None], pause: threading.Event):
+        self._unpack = unpack
+        self._pause = pause
+        self._cond = threading.Condition()
+        self._queue: list = []
+        self._claimed: dict[int, threading.Event] = {}
+        self._waiting = 0       # unpacked, or being unpacked, and not installed yet
+        self._closed = False
+        self._threads = [threading.Thread(target=self._work, name=f"mod-unpack-{i}", daemon=True)
+                         for i in range(_UNPACK_WORKERS)]
+        for t in self._threads:
+            t.start()
+
+    def add(self, turn: int, pm: "PipelineMod") -> None:
+        with self._cond:
+            heapq.heappush(self._queue, (turn, id(pm), pm))
+            self._cond.notify()
+
+    def finish(self, pm: "PipelineMod") -> None:
+        """Return once pm is unpacked, doing it here if no worker has begun."""
+        with self._cond:
+            done = self._claimed.get(id(pm))
+            if done is None:
+                self._claimed[id(pm)] = threading.Event()
+        if done is None:
+            if not pm.unpacked:
+                self._unpack(pm)
+            return
+        done.wait()
+        with self._cond:
+            self._waiting -= 1
+            self._cond.notify()
+
+    def _work(self) -> None:
+        while True:
+            while not self._pause.wait(0.25):
+                if self._closed:
+                    return
+            with self._cond:
+                while not self._closed and (not self._queue or self._waiting >= _UNPACK_AHEAD):
+                    self._cond.wait()
+                if self._closed:
+                    return
+                _turn, key, pm = heapq.heappop(self._queue)
+                if key in self._claimed:
+                    continue
+                done = self._claimed[key] = threading.Event()
+                self._waiting += 1
+            try:
+                self._unpack(pm)
+            finally:
+                done.set()
+
+    def close(self) -> None:
+        with self._cond:
+            self._closed = True
+            self._cond.notify_all()
+        for t in self._threads:
+            t.join()
 
 
 class Pipeline:
@@ -221,6 +350,7 @@ class Pipeline:
         # The guide's "Remove Duplicate TGA/TPC" entries; the app does it itself.
         self._cleanup_mods: list[PipelineMod] = []
         self._current: Optional[PipelineMod] = None
+        self._unpacker: Optional[_UnpackAhead] = None    # while a run is going
 
     @property
     def mods(self) -> list[PipelineMod]:
@@ -322,12 +452,20 @@ class Pipeline:
             self._on_install_progress(mod.build_mod.file_id, pct, label)
 
     def _run(self) -> None:
+        try:
+            self._run_mods()
+        finally:
+            self._running = False
+
+    def _run_mods(self) -> None:
         self._capture_baseline_once()
         self._apply_layer_order()
         pending = [pm for pm in self._mods if pm.status not in (ModStatus.DONE, ModStatus.SKIPPED)]
         self._resolve_skip_constraints()
         self._check_dependencies()
         self._start_click_queue(pending)
+        unpacker = self._unpacker = _UnpackAhead(self._unpack, self._pause_event)
+        turns = {id(pm): i for i, pm in enumerate(pending)}
         try:
             with ThreadPoolExecutor(max_workers=_DOWNLOAD_WORKERS, thread_name_prefix="mod-dl") as pool:
                 futures: dict = {}   # Future -> PipelineMod, until its install turn
@@ -336,10 +474,14 @@ class Pipeline:
                 # Guards queue, futures and active. Re-entrant: a download that
                 # finishes instantly runs its done-callback inside submit().
                 lock = threading.RLock()
+                freed = threading.Event()   # a site has a free slot again
 
-                def finished(host: str) -> None:
+                def finished(host: str, pm: PipelineMod) -> None:
                     with lock:
                         active[host] -= 1
+                    freed.set()
+                    if self._worth_unpacking(pm):
+                        unpacker.add(turns[id(pm)], pm)
 
                 def fill_pool() -> None:
                     """Start the earliest queued mods whose site has a free slot,
@@ -355,7 +497,7 @@ class Pipeline:
                             active[host] = active.get(host, 0) + 1
                             pm = queue.pop(i)
                             fut = pool.submit(self._download_mod, pm)
-                            fut.add_done_callback(lambda _f, h=host: finished(h))
+                            fut.add_done_callback(lambda _f, h=host, m=pm: finished(h, m))
                             futures[fut] = pm
 
                 def dispatch() -> None:
@@ -364,11 +506,14 @@ class Pipeline:
                     installs mods can be busy for minutes at a time (a patcher, a
                     large extraction), and downloads must not wait for it."""
                     while not self._stop_event.is_set():
+                        freed.clear()
                         fill_pool()
                         with lock:
                             if not queue:
                                 return
-                        self._stop_event.wait(0.5)
+                        # Straight on to the next: mods already on disk take no
+                        # time at all, and there can be hundreds of them.
+                        freed.wait(0.5)
 
                 threading.Thread(target=dispatch, name="mod-dispatch", daemon=True).start()
 
@@ -408,7 +553,8 @@ class Pipeline:
         except Exception as e:
             self._log(f"Pipeline crashed unexpectedly: {e}", "error")
         finally:
-            self._running = False
+            unpacker.close()
+            self._unpacker = None
             self._current = None
             self._run_exe_tools()
             self._run_texture_cleanup()
@@ -559,21 +705,25 @@ class Pipeline:
 
     def _mod_dir(self, pm: PipelineMod) -> Path:
         mod = pm.build_mod
+        adopt_old_folder(self._download_dir, mod.file_id, mod.slug)
         return self._download_dir / download_folder_name(mod.file_id, mod.slug)
+
+    def _library(self) -> list:
+        """The mods recorded for this copy of the game. Another copy (profile) of
+        the same game has a library of its own, which says nothing about this one."""
+        try:
+            from installer.mod_manager import load_manifest
+            return load_manifest(self._game_key or self._game_type).mods
+        except Exception:
+            return []
 
     def _present_mods(self, pm: PipelineMod) -> list:
         """The player's other mods: in this run, or installed earlier."""
         present = [mod_matching.KnownMod(o.build_mod.name, o.build_mod.author, o.build_mod.slug)
                    for o in self._mods
                    if o is not pm and o.status not in (ModStatus.SKIPPED, ModStatus.ERROR)]
-        for scope in {self._game_key, self._game_type} - {""}:
-            try:
-                from installer.mod_manager import load_manifest
-                present += [mod_matching.KnownMod(im.name) for im in load_manifest(scope).mods
-                            if im.enabled and im.name != pm.build_mod.name]
-            except Exception:
-                pass
-        return present
+        return present + [mod_matching.KnownMod(im.name) for im in self._library()
+                          if im.enabled and im.name != pm.build_mod.name]
 
     def _cache_sources(self, pm: PipelineMod) -> list[str]:
         """What a finished download was made from. The patches in a companion
@@ -635,7 +785,6 @@ class Pipeline:
         each one can be 15+ GB. Returns the chosen entry of `variants`, or None
         when the player skips the mod or nobody is there to answer.
         """
-        from installer import build_overrides
         from scraper.deadlystream import variant_labels
         mod = pm.build_mod
         labels = variant_labels(variants)
@@ -644,8 +793,7 @@ class Pipeline:
                 + (f" (yours is {self._screen_resolution.replace('x', ' x ')})"
                    if self._screen_resolution else "")
                 + ". Nothing is downloaded until you choose.")
-        note = build_overrides.lookup(mod.build_key, mod.file_id,
-                                      mod.guide_index or mod.install_order).get("note")
+        note = build_overrides.lookup(mod.build_key, mod.file_id).get("note")
         if note:
             body += f"\n\nFrom the build guide: {note}"
         if mod.directives.resolution_companions:
@@ -898,6 +1046,19 @@ class Pipeline:
             self._set_status(pm, ModStatus.READY, "Done with the program file patches")
             return
 
+        if mod.source_host == "local":
+            src = Path(mod.url)
+            if not mod.url or not src.exists():
+                pm.error = (f"{src} is not there any more. Add the file again." if mod.url else
+                            "This mod is a file from the computer the build was made on. Take it "
+                            "out of the build, then add your own copy.")
+                self._set_status(pm, ModStatus.ERROR, pm.error)
+                self._log(f"  {pm.error}", "error")
+                return
+            pm.archive_paths = [src]
+            self._set_status(pm, ModStatus.READY, "Waiting for earlier mods")
+            return
+
         try:
             dest_dir = self._mod_dir(pm)
 
@@ -941,7 +1102,18 @@ class Pipeline:
             self._set_status(pm, ModStatus.DOWNLOADING)
             dest_dir.mkdir(parents=True, exist_ok=True)
 
+            shown = [0.0]
+            sized: set = set()
+
             def dl_progress(downloaded: int, total: int, filename: str) -> None:
+                if total and filename not in sized:
+                    sized.add(filename)
+                    _check_space(dest_dir, total - downloaded, mod.name)
+                # Several times a second is plenty; every block swamps the window.
+                now = time.monotonic()
+                if downloaded < (total or downloaded + 1) and now - shown[0] < 0.25:
+                    return
+                shown[0] = now
                 kb = downloaded // 1024
                 total_kb = total // 1024 if total else 0
                 pct = downloaded / total if total else 0
@@ -1433,6 +1605,80 @@ class Pipeline:
             except OSError:
                 continue
 
+    def _worth_unpacking(self, pm: PipelineMod) -> bool:
+        return bool(pm.archive_paths and not pm.unpacked and not self._stop_event.is_set()
+                    and pm.status not in (ModStatus.ERROR, ModStatus.SKIPPED)
+                    and pm.build_mod.directives.tool_step != "laa")
+
+    def _unpack(self, pm: PipelineMod) -> None:
+        """Unpack a mod's downloads and work out how each installs. Changes nothing
+        in the game and never raises, so it can run ahead of the mod's turn."""
+        mod = pm.build_mod
+        pm.extracted_paths, pm.plans = [], []
+        pm.unpack_error, pm.unpack_log = "", []
+
+        def log(msg: str, tag: str = "") -> None:
+            pm.unpack_log.append((msg, tag))
+
+        try:
+            # Stale caches may still hold bundled translation patches for other
+            # languages (new downloads already filter them). Never install those:
+            # e.g. K1CP's Russian patch would overwrite an English game's credits
+            # font, and Manaan Fast Travel would be patched in five languages.
+            if len(pm.archive_paths) > 1:
+                from scraper.deadlystream import is_other_language_file
+                keep = [a for a in pm.archive_paths
+                        if not is_other_language_file(a.name, self._language)]
+                if keep and len(keep) < len(pm.archive_paths):
+                    for a in pm.archive_paths:
+                        if a not in keep:
+                            log(f"  Skipped {a.name} (translation patch for "
+                                f"another language)", "muted")
+                    pm.archive_paths = keep
+
+            # A companion entry is all patches, already in the guide's order.
+            if not mod.directives.companion_files:
+                self._order_main_before_patch(pm, log)
+
+            loose_files: list[Path] = []
+            for archive in pm.archive_paths:
+                if archive.is_dir():
+                    pm.extracted_paths.append(archive)      # added by the player as a folder
+                elif archive.suffix.lower() in _ARCHIVE_SUFFIXES:
+                    # A file the player added stays where it is; only its unpacked
+                    # copy goes in the downloads folder.
+                    dest = (self._mod_dir(pm) / unquote(archive.stem)
+                            if mod.source_host == "local" else None)
+                    if not (dest or archive.parent / unquote(archive.stem)).exists():
+                        _check_space(dest or archive.parent, _unpacked_size(archive), mod.name)
+                    extracted = extract(archive, dest) if dest else extract(archive)
+                    pm.extracted_paths.append(extracted)
+                    log(f"  Extracted: {extracted.name}")
+                else:
+                    # Loose mod file distributed without an archive wrapper (e.g. a
+                    # .tga texture). Queue it for direct copy rather than extraction.
+                    loose_files.append(archive)
+
+            if loose_files:
+                loose_dir = (self._mod_dir(pm) if mod.source_host == "local"
+                             else pm.archive_paths[0].parent) / "_loose"
+                loose_dir.mkdir(parents=True, exist_ok=True)
+                for f in loose_files:
+                    shutil.copy2(f, loose_dir / f.name)
+                pm.extracted_paths.append(loose_dir)
+                log(f"  Loose files: {', '.join(f.name for f in loose_files)}")
+
+            if not self._asks_for_cutscenes(pm):
+                pm.plans = [detect(ep) for ep in pm.extracted_paths]
+        except Exception as e:
+            pm.unpack_error = str(e) or type(e).__name__
+        pm.unpacked = True
+
+    @staticmethod
+    def _asks_for_cutscenes(pm: PipelineMod) -> bool:
+        return (pm.build_mod.file_id in _CUTSCENE_IDS
+                and pm.build_mod.source_host == "deadlystream")
+
     def _extract_and_install(self, pm: PipelineMod) -> None:
         """Extract downloaded archives then detect and install the mod. Called sequentially."""
         if self._stop_event.is_set() or pm.status == ModStatus.SKIPPED:
@@ -1445,64 +1691,26 @@ class Pipeline:
             self._tool_mods.append(pm)
             return
 
-        # Stale caches may still hold bundled translation patches for other
-        # languages (new downloads already filter them). Never install those:
-        # e.g. K1CP's Russian patch would overwrite an English game's credits
-        # font, and Manaan Fast Travel would be patched in five languages.
-        if len(pm.archive_paths) > 1:
-            from scraper.deadlystream import is_other_language_file
-            keep = [a for a in pm.archive_paths
-                    if not is_other_language_file(a.name, self._language)]
-            if keep and len(keep) < len(pm.archive_paths):
-                for a in pm.archive_paths:
-                    if a not in keep:
-                        self._log(
-                            f"  Skipped {a.name} (translation patch for "
-                            f"another language)", "muted")
-                pm.archive_paths = keep
-
-        # A companion entry is all patches, already in the guide's order.
-        if not pm.build_mod.directives.companion_files:
-            self._order_main_before_patch(pm)
-
-        # ---- Extract archives; treat loose mod files (e.g. .tga) as direct copies ----
-        _ARCHIVE_SUFFIXES = {".zip", ".rar", ".7z", ".exe"}
-        try:
+        if not pm.unpacked:
             self._set_status(pm, ModStatus.EXTRACTING)
-            loose_files: list[Path] = []
-            for archive in pm.archive_paths:
-                if archive.suffix.lower() in _ARCHIVE_SUFFIXES:
-                    extracted = extract(archive)
-                    pm.extracted_paths.append(extracted)
-                    self._log(f"  Extracted: {extracted.name}")
-                else:
-                    # Loose mod file distributed without an archive wrapper (e.g. a
-                    # .tga texture). Queue it for direct copy rather than extraction.
-                    loose_files.append(archive)
-
-            if loose_files:
-                loose_dir = pm.archive_paths[0].parent / "_loose"
-                loose_dir.mkdir(exist_ok=True)
-                for f in loose_files:
-                    shutil.copy2(f, loose_dir / f.name)
-                pm.extracted_paths.append(loose_dir)
-                self._log(f"  Loose files: {', '.join(f.name for f in loose_files)}")
-        except ExtractionError as e:
-            self._set_status(pm, ModStatus.ERROR, str(e))
-            self._log(f"  Extraction failed: {e}", "error")
-            pm.error = str(e)
-            return
-        except Exception as e:
-            self._set_status(pm, ModStatus.ERROR, str(e)[:1500])
-            self._log(f"  Extraction failed: {e}", "error")
-            pm.error = str(e)
+        if self._unpacker:
+            self._unpacker.finish(pm)       # also frees its place in the queue
+        elif not pm.unpacked:
+            self._unpack(pm)
+        pm.unpacked = False         # a retry starts from the archives again
+        for msg, tag in pm.unpack_log:
+            self._log(msg, tag)
+        if pm.unpack_error:
+            pm.error = pm.unpack_error
+            self._set_status(pm, ModStatus.ERROR, pm.error[:1500])
+            self._log(f"  Extraction failed: {pm.error}", "error")
             return
 
         if self._stop_event.is_set():
             return
 
         # ---- Detect + install each extracted payload ----
-        if pm.build_mod.file_id in ("2380", "2503") and pm.build_mod.source_host == "deadlystream":
+        if self._asks_for_cutscenes(pm):
             from installer.cutscene_options import prepare_cutscenes
             def ask(title, body, options):
                 self._set_status(pm, ModStatus.READY, "Waiting for your cutscene options")
@@ -1518,10 +1726,12 @@ class Pipeline:
                 self._set_status(pm, ModStatus.SKIPPED)
                 return
             pm.plans = [plan]
-        else:
-            for ep in pm.extracted_paths:
-                plan = detect(ep)
-                pm.plans.append(plan)
+
+        if not pm.plans:
+            pm.error = "There was nothing to install in this mod's download."
+            self._set_status(pm, ModStatus.ERROR, pm.error)
+            self._log(f"  {pm.error}", "error")
+            return
 
         # Honour build-guide nuance: re-order so a "run the patch first" mod
         # applies its patcher before its loose files, and surface the steps we
@@ -1532,13 +1742,11 @@ class Pipeline:
         # than failing loudly (patches land on files that aren't there, options
         # get picked for a mod that isn't installed), so hold it back instead.
         unmet = self._unmet_requirements(pm)
-        if unmet:
+        if unmet and not self._done_by_hand(pm, unmet):
             self._set_status(pm, ModStatus.SKIPPED)
-            self._log(
-                f"  Held back '{pm.build_mod.name}': it needs "
-                f"{', '.join(unmet)} installed first, and that is not part of "
-                f"this run. Install the prerequisite, then run this mod again.",
-                "warning")
+            for reason in self._why_unmet(unmet):
+                self._log(f"  Held back '{pm.build_mod.name}': {reason} "
+                          f"Install that first, then run this mod again.", "warning")
             return
 
         # Edits of the game's program file run together at the end, in order.
@@ -1581,10 +1789,13 @@ class Pipeline:
                 else:
                     self._log(f"  Method: {plan.method.name}", "muted")
                 self._install_progress(pm, (i - 1) / total, f"{plan.method.name} ({i}/{total})")
-                pre = self._pre_install_snapshot(plan)
+                self._prepare(pm, plan)
+                pre = self._pre_install_snapshot(plan, pm)
                 try:
                     self._install_one(pm, plan)
                     any_succeeded = True
+                except PatcherCancelled:
+                    raise
                 except PatcherError as e:
                     # A few mods are documented as reporting an error that is
                     # harmless (High Quality Blasters warns you to expect
@@ -1609,7 +1820,11 @@ class Pipeline:
                         )
                     else:
                         manual = m
+                    self._undo_displaced(pre)
                     continue
+                except Exception:
+                    self._undo_displaced(pre)
+                    raise
                 self._apply_rename_after(dirs)
                 self._apply_post_delete(dirs)
                 self._record_install(pm, plan, pre)
@@ -1626,6 +1841,11 @@ class Pipeline:
             self._set_status(pm, ModStatus.ERROR, str(e)[:1500])
             self._log(f"  Install error: {e}", "error")
             pm.error = str(e)
+        except PatcherCancelled:
+            pm.error = ("You stopped the install while this mod was changing the game, so it "
+                        "is only partly installed. Install it again before you play.")
+            self._set_status(pm, ModStatus.ERROR, pm.error)
+            self._log(f"  {pm.error}", "warning")
         except PatcherError as e:
             self._set_status(pm, ModStatus.ERROR, str(e)[:1500])
             self._log(f"  Patcher error: {e}", "error")
@@ -1710,7 +1930,7 @@ class Pipeline:
         from installer import mod_manager
         try:
             return mod_manager.loose_files_of(self._game_key, pm.build_mod.name,
-                                              pm.build_mod.file_id)
+                                              _library_ref(pm.build_mod))
         except Exception:
             return {}
 
@@ -1722,7 +1942,7 @@ class Pipeline:
         try:
             removed = mod_manager.remove_leftovers(
                 self._game_key, self._game_path, pm.build_mod.name,
-                pm.build_mod.file_id, earlier, now)
+                _library_ref(pm.build_mod), earlier, now)
         except Exception as e:   # tidying up must never fail an install
             self._log(f"    (could not tidy up the earlier install: {e})", "muted")
             return
@@ -1767,16 +1987,8 @@ class Pipeline:
     def _install_one(self, pm: PipelineMod, plan: InstallPlan) -> None:
         game_path = self._game_path
         mod = pm.build_mod
-        # Actionable directives parsed from the build guide (which option to
-        # pick, which files to copy, etc.). See installer/build_directives.py.
-        dirs = mod.directives
-        if pm.extra_except:
-            dirs = copy.copy(dirs)
-            dirs.file_except = _dedupe_keep_order([*dirs.file_except, *pm.extra_except])
-
-        if pm.run_options is not None:
-            dirs = copy.copy(dirs)
-            dirs.multi_run_options = pm.run_options
+        dirs = self._directives_for(pm)
+        self._prepare(pm, plan)
 
         def log_cb(msg: str) -> None:
             self._log(f"    {msg}", "muted")
@@ -1786,13 +1998,7 @@ class Pipeline:
         # ---- HoloPatcher: fully headless ----
         if method == InstallMethod.HOLOPATCHER:
             exe = plan.holopatcher_exe
-            tslpatchdata = exe.parent / "tslpatchdata" if exe else None
-            if not tslpatchdata or not tslpatchdata.exists():
-                if exe:
-                    for candidate in rglob_ci(exe.parent, "tslpatchdata"):
-                        if candidate.is_dir():
-                            tslpatchdata = candidate
-                            break
+            tslpatchdata = self._patch_data(plan, exe)
             if not exe or not tslpatchdata:
                 raise PatcherError("Cannot find HoloPatcher.exe or tslpatchdata/")
 
@@ -1805,6 +2011,8 @@ class Pipeline:
                     self._log(
                         f"    Namespace: {plan.namespaces[ns_index].name} "
                         f"(matched build-guide instructions)", "muted")
+                elif (picked := self._pick_option(pm, plan)) is not None:
+                    ns_index = picked
                 else:
                     self._log(
                         f"    Namespace: {plan.namespaces[ns_index].name} "
@@ -1867,12 +2075,20 @@ class Pipeline:
                         cb=log_cb,
                         on_waiting=on_waiting,
                         allow_manual=not self._auto_unattended,
+                        stop_event=self._stop_event,
                     )
                     strategies.append(result.strategy)
                     if pm.status == ModStatus.WAITING_PATCHER:
                         self._set_status(pm, ModStatus.INSTALLING)
                 pm.strategy_used = f"{strategies[0]}x{len(strategies)}"
             else:
+                option_key = ""
+                if len(plan.namespaces) > 1 and match_option_index(
+                        [f"{ns.key} {ns.name}" for ns in plan.namespaces],
+                        dirs, mod.option_hint) is None:
+                    picked = self._pick_option(pm, plan)
+                    if picked is not None:
+                        option_key = plan.namespaces[picked].key
                 result = run_tslpatcher_cascade(
                     mod_root=plan.mod_root,
                     exe=plan.tslpatcher_exe,
@@ -1882,6 +2098,8 @@ class Pipeline:
                     cb=log_cb,
                     on_waiting=on_waiting,
                     allow_manual=not self._auto_unattended,
+                    stop_event=self._stop_event,
+                    option_key=option_key,
                 )
                 pm.strategy_used = result.strategy
                 if pm.status == ModStatus.WAITING_PATCHER:
@@ -1891,32 +2109,12 @@ class Pipeline:
 
         # ---- TLK replacement / multi-variant ----
         elif method in (InstallMethod.TLK_REPLACE, InstallMethod.MULTI_VARIANT):
-            variants = plan.tlk_variants
-            chosen_label, chosen_path = variants[0]
-            if len(variants) > 1:
-                matched = match_option_index(
-                    [lbl for lbl, _ in variants], dirs, mod.option_hint)
-                if matched is not None:
-                    chosen_label, chosen_path = variants[matched]
-            self._log(f"    TLK variant: {chosen_label}", "muted")
-
-            def tlk_chooser(_variants):
-                return (chosen_label, chosen_path)
-
-            install(plan, game_path, log_cb, tlk_variant_chooser=tlk_chooser)
+            self._log(f"    TLK variant: {plan.tlk_variants[0][0]}", "muted")
+            install(plan, game_path, log_cb)
             pm.strategy_used = "tlk_copy"
 
         # ---- Override / Direct copy / Multiple ----
         elif method in (InstallMethod.OVERRIDE_COPY, InstallMethod.DIRECT_COPY, InstallMethod.MULTIPLE):
-            if dirs.companion_files:
-                self._drop_patches_for_absent_mods(pm, plan, dirs)
-            self._apply_file_selection(plan, dirs)
-            self._apply_renames(plan, dirs)
-            skipped = self._apply_no_overwrite(plan, dirs, game_path)
-            if skipped:
-                self._log(
-                    f"    Build guide: left {skipped} existing file(s) alone "
-                    f"(this mod must not overwrite).", "muted")
             install(plan, game_path, log_cb)
             self._remove_dds_conflicts(plan)
             # Apply any patcher-based compat patches in subfolders (e.g. Ebon Hawk K1
@@ -1952,6 +2150,110 @@ class Pipeline:
         # ---- Manual ----
         elif method == InstallMethod.MANUAL:
             raise ManualInstallRequired(plan.mod_root, plan.readme_text)
+
+    @staticmethod
+    def _directives_for(pm: PipelineMod):
+        """The guide's instructions for a mod, adjusted to the player's other mods."""
+        dirs = pm.build_mod.directives
+        if pm.extra_except or pm.run_options is not None:
+            dirs = copy.copy(dirs)
+            if pm.extra_except:
+                dirs.file_except = _dedupe_keep_order([*dirs.file_except, *pm.extra_except])
+            if pm.run_options is not None:
+                dirs.multi_run_options = pm.run_options
+        return dirs
+
+    @staticmethod
+    def _patch_data(plan: InstallPlan, exe: "Path | None") -> "Path | None":
+        """The tslpatchdata folder a patcher plan runs from."""
+        if plan.tslpatchdata and plan.tslpatchdata.is_dir():
+            return plan.tslpatchdata
+        return find_tslpatchdata(exe.parent) if exe else None
+
+    def _prepare(self, pm: PipelineMod, plan: InstallPlan) -> None:
+        """
+        Settle which files a loose-file mod copies.
+
+        This comes before the install is recorded. Otherwise files the guide
+        leaves out would be listed as this mod's, and removing the mod would
+        delete another mod's copy of them.
+        """
+        if plan.prepared:
+            return
+        plan.prepared = True
+        dirs = self._directives_for(pm)
+        if plan.method in (InstallMethod.TLK_REPLACE, InstallMethod.MULTI_VARIANT):
+            self._choose_tlk(pm, plan, dirs)
+        elif plan.method not in (InstallMethod.OVERRIDE_COPY, InstallMethod.DIRECT_COPY,
+                                 InstallMethod.MULTIPLE):
+            return
+        if dirs.companion_files:
+            self._drop_patches_for_absent_mods(pm, plan, dirs)
+        self._apply_file_selection(plan, dirs)
+        self._choose_folders(pm, plan)
+        self._apply_renames(plan, dirs)
+        skipped = self._apply_no_overwrite(plan, dirs, self._game_path)
+        if skipped:
+            self._log(f"    Left {skipped} existing file(s) alone (this mod must not "
+                      f"overwrite).", "muted")
+
+    # Choices the build guide does not make ------------------------------------
+
+    @staticmethod
+    def _is_players_own(mod: BuildMod) -> bool:
+        """A mod the player added, so there is no guide entry checked by hand. The
+        official builds never stop to ask: their outcome is known to work."""
+        return mod.build_key not in build_overrides.BUILD_OVERRIDES
+
+    def _pick(self, pm: PipelineMod, what: str, body: str, options: list[str]) -> "int | None":
+        """Ask which of a mod's options to use. None when the question is closed."""
+        before = pm.status
+        self._set_status(pm, ModStatus.READY, "Waiting for you to pick an option")
+        answer = self.confirm(f"{pm.build_mod.name}: {what}", body, options)
+        self._set_status(pm, before)
+        if answer not in options:
+            return None
+        self._log(f"    You chose: {answer}")
+        return options.index(answer)
+
+    def _choose_folders(self, pm: PipelineMod, plan: InstallPlan) -> None:
+        for p in [plan, *plan.sub_plans]:
+            for choice in folder_choices(p):
+                picked = None
+                if self._is_players_own(pm.build_mod):
+                    picked = self._pick(
+                        pm, "which version?",
+                        "These folders in the mod hold different versions of the same files. "
+                        "Pick the one you want. If you close this, the last one is used.",
+                        choice.names)
+                    if picked is not None:
+                        use_folder(p, choice, choice.names[picked])
+                if picked is None:
+                    self._log(f"    {', '.join(choice.names)} hold versions of the same "
+                              f"files. Where they clash, {choice.names[-1]} is used.", "muted")
+
+    def _choose_tlk(self, pm: PipelineMod, plan: InstallPlan, dirs) -> None:
+        """Keep only the dialog.tlk to install, so the library knows which it was."""
+        if len(plan.tlk_variants) < 2:
+            return
+        names = [label for label, _ in plan.tlk_variants]
+        picked = match_option_index(names, dirs, pm.build_mod.option_hint)
+        if picked is None and self._is_players_own(pm.build_mod):
+            picked = self._pick(pm, "which version?",
+                                "This mod has several versions of the game's text. Pick the one "
+                                "you want. If you close this, the first one is used.", names)
+        plan.tlk_variants = [plan.tlk_variants[picked or 0]]
+
+    def _pick_option(self, pm: PipelineMod, plan: InstallPlan) -> "int | None":
+        if len(plan.namespaces) < 2 or not self._is_players_own(pm.build_mod):
+            return None
+        labels = _unique([ns.name for ns in plan.namespaces])
+        about = "\n".join(f"{label}: {ns.description}" for label, ns
+                          in zip(labels, plan.namespaces) if ns.description)
+        return self._pick(pm, "which option?",
+                          "This mod's installer has several options. Pick the one you want. "
+                          "If you close this, the first one is used."
+                          + (f"\n\n{about}" if about else ""), labels)
 
     @staticmethod
     def _is_patcher_plan(plan: InstallPlan) -> bool:
@@ -1992,12 +2294,7 @@ class Pipeline:
 
         if method == InstallMethod.HOLOPATCHER:
             exe = sub_plan.holopatcher_exe
-            tslpatchdata = exe.parent / "tslpatchdata" if exe else None
-            if exe and (not tslpatchdata or not tslpatchdata.exists()):
-                for candidate in rglob_ci(exe.parent, "tslpatchdata"):
-                    if candidate.is_dir():
-                        tslpatchdata = candidate
-                        break
+            tslpatchdata = self._patch_data(sub_plan, exe)
             if exe and tslpatchdata:
                 run_holopatcher(exe, game_path, tslpatchdata, 0, log_cb,
                                 stop_event=self._stop_event)
@@ -2015,6 +2312,7 @@ class Pipeline:
                 cb=log_cb,
                 on_waiting=on_waiting_sub,
                 allow_manual=not self._auto_unattended,
+                stop_event=self._stop_event,
             )
             if pm.status == ModStatus.WAITING_PATCHER:
                 self._set_status(pm, ModStatus.INSTALLING)
@@ -2079,10 +2377,7 @@ class Pipeline:
             ) if p is not None
         ]
         if self._is_patcher_plan(plan):
-            # The cascade resolves tslpatchdata by first rglob match; mirror
-            # that so the folder it ran from is recognised as already done.
-            from installer.detector import _find_dir
-            own_td = _find_dir(plan.mod_root, "tslpatchdata")
+            own_td = plan.tslpatchdata or find_tslpatchdata(plan.mod_root)
             if own_td:
                 own_patch_locations.append(own_td)
 
@@ -2137,6 +2432,8 @@ class Pipeline:
                 applied += 1
             except ManualInstallRequired:
                 self._log(f"    Compat {folder_name}: needs manual step", "warning")
+            except PatcherCancelled:
+                raise
             except (PatcherError, InstallError) as e:
                 self._log(f"    Compat {folder_name} failed: {e}", "warning")
             except Exception as e:
@@ -2169,21 +2466,15 @@ class Pipeline:
         if not dds_stems:
             return
         removed: list[str] = []
-        for stem in dds_stems:
-            for ext in (".tpc", ".tga"):
-                conflict = override_dir / f"{stem}{ext}"
-                if not conflict.exists():
-                    # Case-insensitive fallback for mounted game dirs on Linux/Mac.
-                    for f in override_dir.iterdir():
-                        if f.name.lower() == f"{stem}{ext}":
-                            conflict = f
-                            break
-                if conflict.exists():
-                    try:
-                        conflict.unlink()
-                        removed.append(conflict.name)
-                    except OSError as e:
-                        self._log(f"    Could not remove {conflict.name}: {e}", "warning")
+        # One pass over the folder: looking up each name on its own lists the whole
+        # folder again every time, which took most of a minute for a big pack.
+        for f in list(override_dir.iterdir()):
+            if f.suffix.lower() in (".tpc", ".tga") and f.stem.lower() in dds_stems:
+                try:
+                    f.unlink()
+                    removed.append(f.name)
+                except OSError as e:
+                    self._log(f"    Could not remove {f.name}: {e}", "warning")
         if removed:
             n = len(removed)
             listed = ", ".join(removed[:5])
@@ -2269,31 +2560,51 @@ class Pipeline:
         Handles build-guide notes like 'skip if using 3C-FD Patcher' so the
         pipeline never installs two mutually-exclusive mods at once.
         """
-        batch = [
-            (pm.build_mod.name.lower(), (pm.build_mod.slug or "").lower())
-            for pm in self._mods
-        ]
-        for pm in self._mods:
+        def clash(pm: PipelineMod, name: str, slug: str = "") -> "str | None":
+            for skip_name in getattr(pm.build_mod.directives, "skip_if", []):
+                sn = skip_name.lower().strip()
+                if len(sn) >= 3 and name.lower() != pm.build_mod.name.lower() \
+                        and (sn in name.lower() or sn in slug.lower()):
+                    return skip_name
+            return None
+
+        def skip(pm: PipelineMod, reason: str) -> None:
+            self._set_status(pm, ModStatus.SKIPPED)
+            self._log(f"  [{pm.build_mod.name}] Skipped - {reason}", "muted")
+
+        library = [im for im in self._library() if im.enabled]
+        have = {im.name.lower() for im in library}
+        batch = [pm for pm in self._mods if pm.status not in (ModStatus.SKIPPED, ModStatus.ERROR)]
+        blockers: dict[int, list[PipelineMod]] = {}
+        for pm in batch:
             if pm.status != ModStatus.PENDING:
                 continue
-            skip_if = getattr(pm.build_mod.directives, "skip_if", [])
-            for skip_name in skip_if:
-                sn = skip_name.lower().strip()
-                if len(sn) < 3:
-                    continue
-                for name, slug in batch:
-                    if name == pm.build_mod.name.lower():
-                        continue
-                    if sn in name or sn in slug:
-                        self._set_status(pm, ModStatus.SKIPPED)
-                        self._log(
-                            f"  [{pm.build_mod.name}] Skipped - not needed "
-                            f"when '{skip_name}' is also being installed.",
-                            "muted",
-                        )
-                        break
-                if pm.status == ModStatus.SKIPPED:
-                    break
+            against = [o for o in batch if o is not pm
+                       and clash(pm, o.build_mod.name, o.build_mod.slug or "")]
+            in_run = {o.build_mod.name.lower() for o in batch}
+            installed = next((im for im in library if im.name.lower() not in in_run
+                              and clash(pm, im.name, im.source_slug or "")), None)
+            if installed and pm.build_mod.name.lower() not in have:
+                skip(pm, f"not needed with '{installed.name}', which is already installed. "
+                         f"To use this one instead, remove that one in the Library first.")
+            elif against:
+                blockers[id(pm)] = against
+
+        # Two mods can each say "skip if using the other". Settle them one at a
+        # time, earliest in the build first, so exactly one of them is kept.
+        kept = {id(pm) for pm in batch
+                if id(pm) not in blockers and pm.status != ModStatus.SKIPPED}
+        undecided = [pm for pm in batch if id(pm) in blockers]
+        while undecided:
+            pm = next((p for p in undecided if any(id(b) in kept for b in blockers[id(p)])), None)
+            if pm:
+                other = next(b for b in blockers[id(pm)] if id(b) in kept)
+                skip(pm, f"not needed when '{other.build_mod.name}' is also being installed.")
+            else:
+                pm = next((p for p in undecided if not any(
+                    b in undecided for b in blockers[id(p)])), undecided[0])
+                kept.add(id(pm))
+            undecided.remove(pm)
 
     def _capture_baseline_once(self) -> None:
         """
@@ -2308,7 +2619,7 @@ class Pipeline:
             return
         try:
             from installer import mod_manager
-            if mod_manager.has_baseline(self._game_key):
+            if mod_manager.has_baseline(self._game_key, self._game_path):
                 return
             result = mod_manager.capture_baseline(self._game_key, self._game_path)
             if result.get("ok"):
@@ -2331,35 +2642,28 @@ class Pipeline:
         the mod's position on the page preserves the guide's sequence within a
         layer while pinning those to the right place.
         """
-        if not self._mods:
-            return
-        before = [pm.build_mod.file_id for pm in self._mods]
-
-        def key(pm: PipelineMod):
-            mod = pm.build_mod
-            layer = getattr(mod.directives, "layer", 0) or 0
-            page_pos = getattr(mod, "guide_index", 0) or mod.install_order
-            return (layer, page_pos)
-
-        self._mods.sort(key=key)
-        if [pm.build_mod.file_id for pm in self._mods] != before:
-            self._log("Ordered the mods into the build guide's install layers.", "muted")
+        before = list(self._mods)
+        keys = {pm.build_mod.build_key for pm in self._mods}
+        # Only a build whose every entry has a layer can be sorted by them. A mix
+        # of builds was put in order when it was made.
+        if len(keys) == 1 and keys <= build_overrides.LAYERED_BUILDS:
+            self._mods.sort(key=lambda pm: build_overrides.layer_position(pm.build_mod))
+        # Whatever the order, a mod never goes before one it needs.
+        for pm in list(self._mods):
+            for ref in getattr(pm.build_mod.directives, "requires", []):
+                need = next((o for o in self._mods if o.build_mod.file_id == ref), None)
+                if need and self._mods.index(need) > self._mods.index(pm):
+                    self._mods.remove(need)
+                    self._mods.insert(self._mods.index(pm), need)
+        if self._mods != before:
+            self._log("Ordered the mods into the build guide's install order.", "muted")
 
     def _installed_ids(self) -> set:
         """Ids of mods already installed - this run plus the recorded library."""
         done = {pm.build_mod.file_id for pm in self._mods
                 if pm.status == ModStatus.DONE}
-        done |= {f"guide:{getattr(pm.build_mod, 'guide_index', 0)}"
-                 for pm in self._mods if pm.status == ModStatus.DONE}
-        for scope in {self._game_key, self._game_type} - {""}:
-            try:
-                from installer.mod_manager import load_manifest
-                for im in load_manifest(scope).mods:
-                    if im.source_ref:
-                        done.add(str(im.source_ref))
-            except Exception:
-                pass
-        return done
+        return done | {str(im.source_ref) for im in self._library()
+                       if im.source_ref and im.enabled}
 
     def _unmet_requirements(self, pm: PipelineMod) -> list[str]:
         """
@@ -2372,13 +2676,42 @@ class Pipeline:
             return []
         available = self._installed_ids()
         for other in self._mods:
-            if other is pm or other.status == ModStatus.SKIPPED:
-                continue
-            available.add(other.build_mod.file_id)
-            gi = getattr(other.build_mod, "guide_index", 0)
-            if gi:
-                available.add(f"guide:{gi}")
+            if other is not pm and other.status not in (
+                    ModStatus.SKIPPED, ModStatus.ERROR, ModStatus.MANUAL):
+                available.add(other.build_mod.file_id)
         return [r for r in required if r not in available]
+
+    def _done_by_hand(self, pm: PipelineMod, unmet: list[str]) -> bool:
+        """When all that is missing are mods the player installs by hand, only the
+        player knows whether that has happened."""
+        manual = [o for o in self._mods if o.build_mod.file_id in unmet
+                  and o.status == ModStatus.MANUAL]
+        if len(manual) < len(unmet):
+            return False
+        names = ", ".join(o.build_mod.name for o in manual)
+        yes = "Yes, it is installed"
+        return self.confirm(
+            f"{pm.build_mod.name} needs {names}",
+            f"{names} has to be installed by hand, and {pm.build_mod.name} only works after "
+            f"that. Have you installed it?", [yes, "No, leave this mod out"]) == yes
+
+    def _why_unmet(self, unmet: list[str]) -> list[str]:
+        """One sentence for each missing prerequisite."""
+        out = []
+        for ref in unmet:
+            other = next((o for o in self._mods if o.build_mod.file_id == ref), None)
+            if other is None:
+                known = next((im.name for im in self._library() if im.source_ref == ref), None)
+                name = known or (f"DeadlyStream mod {ref}" if ref.isdigit()
+                                 else ref.removeprefix("guide:").replace("-", " "))
+                out.append(f"it needs {name}, which is "
+                           + ("switched off in your Library." if known else "not installed."))
+            else:
+                state = {ModStatus.ERROR: "did not install",
+                         ModStatus.MANUAL: "still has to be installed by hand"}
+                out.append(f"it needs {other.build_mod.name}, which "
+                           f"{state.get(other.status, 'was skipped')}.")
+        return out
 
     # Filename markers for the secondary/patch half of a multi-archive mod.
     _PATCH_NAME_TOKENS = ("patch", "compatch", "compat", "hotfix", "fix",
@@ -2390,7 +2723,7 @@ class Pipeline:
         return any(f" {t} " in f" {low} " or low.endswith(f" {t}")
                    for t in cls._PATCH_NAME_TOKENS)
 
-    def _order_main_before_patch(self, pm: PipelineMod) -> None:
+    def _order_main_before_patch(self, pm: PipelineMod, log: Optional[LogCallback] = None) -> None:
         """
         Within one mod, install the base archive before its patch archive.
 
@@ -2414,7 +2747,7 @@ class Pipeline:
         if reordered == pm.archive_paths:
             return
         pm.archive_paths = reordered
-        self._log(
+        (log or self._log)(
             f"  Installing the main download before its patch: "
             f"{', '.join(p.name for p in reordered)}", "muted")
 
@@ -2511,15 +2844,8 @@ class Pipeline:
         # The community patch is often installed in an earlier run and deselected
         # this time round. Count anything already recorded in the library as
         # present so we don't warn about a patch the player already has.
-        # Installs are recorded under the profile scope (game_key), so check
-        # that manifest first; the plain game manifest covers older recordings.
-        for scope in {self._game_key, self._game_type} - {""}:
-            try:
-                from installer.mod_manager import load_manifest
-                for im in load_manifest(scope).mods:
-                    haystack += f" {im.name.lower()} {(im.source_slug or '').lower()}"
-            except Exception:
-                pass
+        for im in self._library():
+            haystack += f" {im.name.lower()} {(im.source_slug or '').lower()}"
         _CP_TOKENS = [
             "k1cp", "k2cp", "tslrcm", "community patch",
             "kotor-1-community-patch", "kotor-2-community-patch",
@@ -2684,19 +3010,32 @@ class Pipeline:
     def _is_baked(plan: InstallPlan) -> bool:
         return plan.method in (InstallMethod.TSLPATCHER, InstallMethod.HOLOPATCHER)
 
-    def _pre_install_snapshot(self, plan: InstallPlan) -> dict:
-        """Capture pre-install state needed to record this plan after success."""
+    def _undo_displaced(self, pre: dict) -> None:
+        if pre.get("displaced"):
+            from installer import mod_manager
+            mod_manager.undo_displaced(self._game_key, self._game_path, pre["displaced"])
+
+    def _pre_install_snapshot(self, plan: InstallPlan, pm: PipelineMod) -> dict:
+        """Capture pre-install state needed to record this plan after success, and
+        set aside the files it is about to replace."""
         if not self._record_to_library:
             return {}
         from installer import mod_manager
         if self._is_baked(plan):
             return {"baked": True, "before": mod_manager.snapshot_targets(self._game_path)}
         mappings = loose_mappings(plan)
-        pre_existing = {
-            rel for (rel, _src) in mappings
-            if resolve_ci(self._game_path, rel).exists()
-        }
-        return {"baked": False, "mappings": mappings, "pre_existing": pre_existing}
+        resolver = CaseResolver(self._game_path)
+        pre_existing = {rel for (rel, _src) in mappings if resolver.resolve(rel).exists()}
+        displaced = {}
+        try:
+            displaced = mod_manager.keep_displaced(
+                self._game_key, self._game_path, sorted(pre_existing),
+                pm.build_mod.name, _library_ref(pm.build_mod))
+        except OSError as e:
+            self._log(f"    Could not keep a copy of the files this mod replaces, so removing "
+                      f"it later will not bring them back: {e}", "warning")
+        return {"baked": False, "mappings": mappings, "pre_existing": pre_existing,
+                "displaced": displaced}
 
     def _record_install(self, pm: PipelineMod, plan: InstallPlan, pre: dict) -> None:
         if not self._record_to_library or not pre:
@@ -2709,7 +3048,8 @@ class Pipeline:
                 mod_manager.record_install(
                     self._game_key, self._game_path,
                     name=mod.name, install_method=plan.method.name,
-                    source_type="build", source_ref=mod.file_id,
+                    source_type="import" if mod.source_host == "local" else "build",
+                    source_ref=_library_ref(mod),
                     deploy_kind=mod_manager.DeployKind.BAKED.value,
                     snapshot_before=pre.get("before"), snapshot_after=after,
                     build_key=mod.build_key, option_hint=mod.option_hint,
@@ -2721,10 +3061,12 @@ class Pipeline:
                 mod_manager.record_install(
                     self._game_key, self._game_path,
                     name=mod.name, install_method=plan.method.name,
-                    source_type="build", source_ref=mod.file_id,
+                    source_type="import" if mod.source_host == "local" else "build",
+                    source_ref=_library_ref(mod),
                     deploy_kind=mod_manager.DeployKind.LOOSE.value,
                     plan_file_mappings=pre.get("mappings"),
                     pre_existing=pre.get("pre_existing"),
+                    displaced=pre.get("displaced"),
                     build_key=mod.build_key, option_hint=mod.option_hint,
                     readme_text=plan.readme_text, game_type=self._game_type,
                     source_slug=mod.slug, category=getattr(mod, "category", "") or "",
@@ -2746,5 +3088,5 @@ def loose_mappings(plan: InstallPlan) -> list[tuple[str, "Path | None"]]:
         out.extend(loose_mappings(sub))
     if plan.method in (InstallMethod.TLK_REPLACE, InstallMethod.MULTI_VARIANT):
         if not any(rel.lower() == "dialog.tlk" for rel, _ in out):
-            out.append(("dialog.tlk", None))
+            out.append(("dialog.tlk", plan.tlk_variants[0][1] if plan.tlk_variants else None))
     return out

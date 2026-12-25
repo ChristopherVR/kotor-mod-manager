@@ -12,6 +12,8 @@ from typing import Optional
 import requests
 from bs4 import BeautifulSoup, NavigableString
 
+from installer.mod_ids import guide_id, slugify
+
 DS_RE = re.compile(r"deadlystream\.com/files/file/(\d+)-([^\s\"'<>#/?]+)", re.I)
 
 # Hosts the app can download from unattended. Verified against the KOTOR 1
@@ -25,7 +27,7 @@ DS_RE = re.compile(r"deadlystream\.com/files/file/(\d+)-([^\s\"'<>#/?]+)", re.I)
 #                  on "Mod manager download" per mod, which the app then acts on
 # GameFront is not automatic: its pages and file server are behind a bot check, so
 # the player downloads the file and adds it to the mod folder.
-AUTO_HOSTS = frozenset({"deadlystream", "nexus", "mega", "github", "googledrive", "direct", "dropbox", "ntcore"})
+AUTO_HOSTS = frozenset({"local", "deadlystream", "nexus", "mega", "github", "googledrive", "direct", "dropbox", "ntcore"})
 
 _HOST_PATTERNS = (
     ("deadlystream", "deadlystream.com"),
@@ -49,6 +51,7 @@ HOST_LABELS = {
     "direct": "Direct download",
     "dropbox": "Dropbox",
     "ntcore": "NTCore",
+    "local": "Your computer",
     "unknown": "Unknown",
 }
 
@@ -123,6 +126,9 @@ class BuildMod:
     source_host: str = "deadlystream"
     # Explicit "Patch" links are additional payloads, never mirrors of the main mod.
     patch_urls: list[str] = field(default_factory=list)
+    # The player's own install choices for this mod in a custom build, as
+    # {Directives field: value}. They win over everything read from the guide.
+    rules: dict = field(default_factory=dict)
 
     @property
     def auto_downloadable(self) -> bool:
@@ -142,13 +148,13 @@ class BuildMod:
         The page text is parsed first, then the hand-verified rules in
         installer/build_overrides.py are overlaid. The curated layer wins,
         because a regex reading of the guide's prose is a best guess whereas
-        those entries were checked against the guide line by line.
+        those entries were checked against the guide line by line. What the
+        player set for their own build comes last, so it always counts.
         """
         from installer.build_directives import parse_directives
-        from installer.build_overrides import apply as apply_overrides
+        from installer.build_overrides import apply as apply_overrides, apply_rule
         dirs = parse_directives(self.instructions, self.warnings, self.install_method)
-        return apply_overrides(dirs, self.build_key, self.file_id,
-                               self.guide_index or self.install_order)
+        return apply_rule(apply_overrides(dirs, self.build_key, self.file_id), self.rules)
 
 
 # Anchor text that is NOT a mod name (download links, mirrors, etc.)
@@ -314,7 +320,13 @@ def _gather_block(link_el) -> dict:
 
 
 def scrape_build(build_key: str, session: Optional[requests.Session] = None,
-                 url: Optional[str] = None, game: Optional[str] = None) -> list[BuildMod]:
+                 url: Optional[str] = None, game: Optional[str] = None,
+                 notes: Optional[list] = None) -> list[BuildMod]:
+    """
+    Read a build guide. notes, when given, collects messages for the player
+    about anything on the page that could not be used.
+    """
+    custom = url is not None
     # url/game are supplied for user-added custom builds; built-in builds resolve
     # from the BUILD_URLS / BUILD_GAME tables.
     url = url or BUILD_URLS[build_key]
@@ -331,6 +343,9 @@ def scrape_build(build_key: str, session: Optional[requests.Session] = None,
         r.encoding = r.apparent_encoding or "utf-8"
     soup = BeautifulSoup(r.text, "lxml")
     main = soup.find("main") or soup
+
+    if custom and not any(_is_name_p(p) for p in main.find_all("p")):
+        return _scrape_plain_list(main, game, build_key)
 
     mods: list[BuildMod] = []
     seen: set[str] = set()
@@ -426,6 +441,125 @@ def scrape_build(build_key: str, session: Optional[requests.Session] = None,
     mods.sort(key=lambda m: m.guide_index)
     for i, m in enumerate(mods, 1):
         m.install_order = i
+    _make_ids_unique(mods)
+    if custom and notes is not None:
+        used = {u for m in mods for u in (m.url, *m.patch_urls)}
+        text = " ".join(m.note for m in mods)
+        left = {a["href"] for a in main.find_all("a", href=True)
+                if _mod_link(a["href"]) and a["href"] not in used
+                and not DS_RE.search(a["href"])
+                and a.get_text(" ", strip=True) not in text}
+        if left:
+            notes.append(f"{len(left)} link(s) on this page do not belong to a \"Name:\" "
+                         f"entry, so they were left out: {', '.join(sorted(left)[:5])}"
+                         + (" ..." if len(left) > 5 else ""))
+    return mods
+
+
+def _make_ids_unique(mods: list[BuildMod]) -> None:
+    """Two different entries can share a name; the second then gets a suffix."""
+    seen: dict[str, int] = {}
+    for m in mods:
+        n = seen[m.file_id] = seen.get(m.file_id, 0) + 1
+        if n > 1:
+            m.file_id = f"{m.file_id}-{n}"
+
+
+def _mod_link(url: str) -> bool:
+    """Whether a link leads to a mod, rather than to a site that hosts some."""
+    host = host_of(url)
+    if host == "deadlystream":
+        return bool(DS_RE.search(url))
+    if host == "nexus":
+        return bool(re.search(r"/mods/\d+", url))
+    if host == "github":
+        return bool(re.search(r"/releases|/archive/|/raw/|\.(?:zip|7z|rar)(?:\?|$)", url, re.I))
+    return host != "unknown"
+
+
+# Link text that means "the same mod from another site".
+_MIRROR_TEXT = re.compile(
+    r"^\W*(?:(?:from|on|via|alt(?:ernat(?:e|ive))?|or)\s+)*(?:mirror|download|backup|"
+    + "|".join(re.escape(label.lower()) for label in HOST_LABELS.values())
+    + r"|nexus|mega|github|gamefront|dropbox)(?:\s+(?:link|mirror|download|page))?\W*\d*\W*$", re.I)
+
+
+def _is_plain_name(text: str) -> bool:
+    t = text.lower().strip(" :-|.,()")
+    return (3 <= len(t) <= 90 and t not in _GENERIC_LINK_TEXT and not t.isdigit()
+            and not t.startswith("http") and not _MIRROR_TEXT.match(text))
+
+
+def _plain_name(box, link, tail: str) -> str:
+    """A mod's name on a plain list: the link's own text, else the words before
+    it ("Cool Robes: Nexus"), else those after it, else the web address."""
+    text = link.get_text(" ", strip=True)
+    if _is_plain_name(text):
+        return text[:120]
+    before, after = [], []
+    side = before
+    for node in box.descendants:
+        if node is link:
+            side = after
+        elif isinstance(node, NavigableString) and link not in node.parents:
+            side.append(str(node))
+    for words in (" ".join(before), re.split(r"[.;(]", " ".join(after))[0]):
+        words = re.sub(r"\s+", " ", words).strip(" :-|,")
+        if _is_plain_name(words):
+            return words[:120]
+    return _slug_to_name(tail)[:120]
+
+
+def _scrape_plain_list(main, game: str, build_key: str) -> list[BuildMod]:
+    """
+    Read a page that is just a list of links, on any of the supported sites.
+
+    Each list item, table row or paragraph is one mod, unless several of its
+    links carry a mod name of their own. Text beside a link is kept as that
+    mod's instructions, so "use the K1CP option" still has its effect.
+    """
+    entries: list[tuple] = []        # (container, first link, [urls])
+    h2 = h3 = h4 = ""
+    for el in main.descendants:
+        tag = getattr(el, "name", None)
+        if tag == "h2":
+            h2, h3, h4 = el.get_text(" ", strip=True), "", ""
+        elif tag == "h3":
+            h3, h4 = el.get_text(" ", strip=True), ""
+        elif tag == "h4":
+            h4 = el.get_text(" ", strip=True)
+        elif tag == "a" and _mod_link(el.get("href") or ""):
+            box = el.find_parent(["li", "tr", "p"]) or el
+            text = el.get_text(" ", strip=True)
+            if entries and entries[-1][0] is box and not _is_plain_name(text):
+                entries[-1][2].append(el["href"])
+            else:
+                entries.append((box, el, [el["href"]], h2, h4 or h3))
+
+    mods: list[BuildMod] = []
+    seen: set[str] = set()
+    alone = {id(b): sum(e[0] is b for e in entries) == 1 for b, *_ in entries}
+    for box, link, urls, section, category in entries:
+        ds = next((m for m in map(DS_RE.search, urls) if m), None)
+        url = (f"https://deadlystream.com/files/file/{ds[1]}-{ds[2]}/" if ds else
+               next((u for u in urls if host_of(u) in AUTO_HOSTS - {"nexus"}), urls[0]))
+        tail = ds[2] if ds else re.sub(r"\.\w{2,4}$", "", urlparse(url).path.rstrip("/").split("/")[-1])
+        name = _plain_name(box, link, tail)
+        file_id = ds[1] if ds else guide_id(name)
+        # The same link twice is one mod; the same name on another link is not.
+        if url in seen or (ds and file_id in seen):
+            continue
+        seen |= {url, file_id}
+        note = box.get_text(" ", strip=True) if alone[id(box)] else ""
+        order = len(mods) + 1
+        mods.append(BuildMod(
+            install_order=order, file_id=file_id, slug=ds[2] if ds else slugify(name),
+            name=name, url=url, game=game, section=section, category=category,
+            note=note[:800], option_hint=_extract_option_hint(note),
+            install_method_hint=_extract_install_method_hint(note), build_key=build_key,
+            instructions=note.replace(name, "", 1).strip(" :-")[:2500],
+            guide_index=order, source_host=host_of(url)))
+    _make_ids_unique(mods)
     return mods
 
 
@@ -485,9 +619,9 @@ def _scrape_other_hosts(main, game: str, build_key: str,
         out.append(BuildMod(
             install_order=idx,
             # Distinct from DeadlyStream ids, and the key build_overrides.py
-            # already uses for these entries.
-            file_id=f"guide:{idx}",
-            slug=re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:60],
+            # uses for these entries.
+            file_id=guide_id(name),
+            slug=slugify(name),
             name=name[:120],
             url=url,
             game=game,
