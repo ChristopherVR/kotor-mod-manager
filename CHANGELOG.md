@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.29.1] - 2026-12-25
+
+### Build & CI
+
+- Remove malware lures from issue comments automatically
 ## [0.29.0] - 2026-12-24
 
 ### Features
