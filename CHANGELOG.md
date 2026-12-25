@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.29.2] - 2026-12-25
+
+### Bug Fixes
+
+- Remember the screen size you set for widescreen mods
+- Install the right Republic soldier outfits and armor shine
 ## [0.29.1] - 2026-12-25
 
 ### Build & CI
