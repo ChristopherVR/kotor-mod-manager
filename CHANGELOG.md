@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.30.0] - 2026-12-25
+
+### Features
+
+- Make your own build by combining the official ones and adding or removing mods
+
+### Bug Fixes
+
+- Removing or switching off a mod brings back the file it replaced, and builds install faster
 ## [0.29.2] - 2026-12-25
 
 ### Bug Fixes
