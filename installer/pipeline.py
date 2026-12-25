@@ -22,8 +22,9 @@ from enum import Enum
 from pathlib import Path
 from typing import Callable, Optional
 
-from installer.build_directives import match_option_index
-from installer.detector import InstallMethod, InstallPlan, ModFileMapping, detect
+from installer.build_directives import _path_matches, match_option_index
+from installer.detector import (InstallMethod, InstallPlan, ModFileMapping,
+                                _collect_loose_files, detect)
 from installer.extractor import ExtractionError, extract
 from installer.download_paths import download_folder_name
 from installer.installer import InstallError, install
@@ -114,6 +115,8 @@ class PipelineMod:
     strategy_used: str = ""
     # Files to leave out because of the player's other mods.
     extra_except: list[str] = field(default_factory=list)
+    # Patcher options to run instead of the guide's usual ones, or None.
+    run_options: Optional[list[str]] = None
 
     # Back-compat single-value accessors
     @property
@@ -1559,6 +1562,8 @@ class Pipeline:
         if not self._leave_out_covered_files(pm, dirs):
             return
 
+        dirs = self._options_for_present_mods(pm, dirs)
+        self._add_extra_files(pm, dirs)
         self._apply_build_guide_order(pm, dirs)
         self._log_build_guide_notes(pm, dirs)
         self._apply_pre_delete(pm, dirs)
@@ -1629,6 +1634,38 @@ class Pipeline:
             self._set_status(pm, ModStatus.ERROR, str(e)[:1500])
             self._log(f"  Unexpected install error: {e}", "error")
             pm.error = str(e)
+
+    def _options_for_present_mods(self, pm: PipelineMod, dirs):
+        """Switch to the options for players who lack the mod the usual ones need."""
+        pm.run_options = None
+        if not dirs.options_without or dirs.options_without[0] in self._installed_ids():
+            return dirs
+        dirs = copy.copy(dirs)
+        dirs.multi_run_options = pm.run_options = list(dirs.options_without[1])
+        return dirs
+
+    def _add_extra_files(self, pm: PipelineMod, dirs) -> None:
+        """Add the files the guide wants from folders next to the mod's Override
+        folder. Done before the install is recorded, so an uninstall removes them."""
+        if not dirs.also_copy:
+            return
+        added = []
+        for plan in pm.plans:
+            for p in [plan, *plan.sub_plans]:
+                if p.method not in (InstallMethod.OVERRIDE_COPY, InstallMethod.DIRECT_COPY):
+                    continue
+                known = {m.source for m in p.file_mappings}
+                for m in _collect_loose_files(p.mod_root):
+                    rel = m.source.relative_to(p.mod_root).as_posix()
+                    if any(_path_matches(rel, e) for e in dirs.also_copy):
+                        if m.source not in known:
+                            p.file_mappings.append(m)
+                        added.append(m.source.name)
+        if added:
+            self._log(f"  Build guide: also installing {', '.join(added)}", "muted")
+        else:
+            self._log(f"  Could not find the extra files the build guide asks for in "
+                      f"'{pm.build_mod.name}' ({', '.join(dirs.also_copy)}).", "warning")
 
     def _leave_out_covered_files(self, pm: PipelineMod, dirs) -> bool:
         """
@@ -1736,6 +1773,10 @@ class Pipeline:
         if pm.extra_except:
             dirs = copy.copy(dirs)
             dirs.file_except = _dedupe_keep_order([*dirs.file_except, *pm.extra_except])
+
+        if pm.run_options is not None:
+            dirs = copy.copy(dirs)
+            dirs.multi_run_options = pm.run_options
 
         def log_cb(msg: str) -> None:
             self._log(f"    {msg}", "muted")

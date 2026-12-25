@@ -106,6 +106,24 @@ K1_TARIS_RESKIN = {
     "requires_patch": True,
 }
 
+# JC's Republic Soldier Fix: the Override folder, plus only the soldier class
+# clothing (PFBBL/PMBBL) from the "Player Clothing" folder next to it.
+K1_REPUBLIC_SOLDIER_FIX = {
+    "file_only": [],
+    "also_copy": ["Player Clothing/PFBBL*", "Player Clothing/PMBBL*"],
+    "note": "Both components installed, so Republic Soldier's New Shade must "
+            "use Options 3 and 5.",
+}
+# Which options are right depends on whether JC's fix is installed.
+K1_REPUBLIC_NEW_SHADE = {
+    "multi_run_options": ["Option 3", "Option 5"],
+    "options_without": ("1180", ["", "Option 2"]),
+    "multi_run": True,
+    "namespace_preferences": [],
+    "note": "Options 3 and 5 go with JC's Republic Soldier Fix. Without that mod, "
+            "the main files and Option 2 are used.",
+}
+
 K1_SPOILERFREE: dict[str, dict] = {
 
     # -- Layer 0: dialogue and bugfix groundwork ---------------------------
@@ -684,24 +702,9 @@ K1_SPOILERFREE: dict[str, dict] = {
     # that is read from the guide's text (see _parse_companion_files).
     "guide:176": {"layer": LAYER_PATCHES, "requires": ["guide:16"]},
 
-    # [177] Both components: the Override folder, plus only the PFBBL/PMBBL
-    # player clothing files.
-    "1180": {
-        "layer": LAYER_PATCHES,
-        "file_only": ["Override", "PFBBL", "PMBBL"],
-        "note": "Both components installed, so entry 178 must use Options 3 and 5.",
-    },
-
-    # [178] Follows directly from entry 177 using both components.
-    "1365": {
-        "layer": LAYER_PATCHES,
-        "requires": ["1180"],
-        "multi_run_options": ["Option 3", "Option 5"],
-        "multi_run": True,
-        "namespace_preferences": [],
-        "note": "Options 3 and 5, because both components of JC's Republic "
-                "Soldier Fix are installed.",
-    },
+    # [177] and [178] follow from each other.
+    "1180": {"layer": LAYER_PATCHES, **K1_REPUBLIC_SOLDIER_FIX},
+    "1365": {"layer": LAYER_PATCHES, **K1_REPUBLIC_NEW_SHADE},
 
     # [179] 2x .tpc. The guide's cleanlist is applied by the app itself (see
     # installer/cleanlist.py), so cleaner.bat never has to be run.
@@ -775,11 +778,13 @@ K1_SPOILERFREE_NOTES = {
 
 
 # The full build has few curated rules yet: the program file patches, which are
-# the same steps as in the spoiler-free build (entries 186 and 188 here), and
-# the two cutscene packs (entries 196 and 197 here).
+# the same steps as in the spoiler-free build (entries 186 and 188 here), the
+# two cutscene packs (entries 196 and 197 here) and the Republic soldier mods.
 K1_FULL = {
     "guide:92": K1_TARIS_RESKIN,
     "guide:186": {"tool_step": "laa"},
+    "1180": K1_REPUBLIC_SOLDIER_FIX,
+    "1365": K1_REPUBLIC_NEW_SHADE,
     "1159": {"tool_step": "hrmenus"},
     "2380": K1_CUTSCENES_RESCALED,
     "guide:197": K1_CUTSCENES_REMASTERED,

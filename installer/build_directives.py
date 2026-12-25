@@ -143,6 +143,9 @@ class Directives:
     file_only: list[str] = field(default_factory=list)
     # ... and/or drop files matching these (explicit names / folders).
     file_except: list[str] = field(default_factory=list)
+    # Files to install from folders next to the mod's Override folder, as
+    # "Folder/NAME*". Only the Override folder is copied otherwise.
+    also_copy: list[str] = field(default_factory=list)
     # The bundled patch component must be applied BEFORE the main mod.
     patch_first: bool = False
     # A bundled/linked patch must be installed for the mod to work correctly.
@@ -160,6 +163,8 @@ class Directives:
     # Ordered list of TSLPatcher/HoloPatcher option names to run in sequence.
     # Non-empty implies multi_run; each entry is matched via match_option_index.
     multi_run_options: list[str] = field(default_factory=list)
+    # Options to run instead when another mod is not installed: (its id, [options]).
+    options_without: tuple = ()
     # Files to delete from Override/Modules AFTER the mod installs successfully.
     # Populated from "delete X from Override" instructions in the build guide.
     post_install_delete: list[str] = field(default_factory=list)
@@ -205,7 +210,7 @@ class Directives:
         return not any([
             self.namespace_preferences, self.prefer_compatible,
             self.download_only, self.download_ignore,
-            self.file_only, self.file_except,
+            self.file_only, self.file_except, self.also_copy, self.options_without,
             self.patch_first, self.requires_patch, self.multi_run,
             self.manual_notes, self.rename_copies, self.rename_base_copies,
             self.multi_run_options, self.post_install_delete,
@@ -709,7 +714,11 @@ def match_option_index(option_names: list[str], dirs: "Directives",
     """
     if not option_names:
         return None
+
+    def plain(s: str) -> str:   # The guide's "Option 3" is "Option-3" in the mod.
+        return re.sub(r"[\s_-]+", " ", s.lower()).strip()
     low = [n.lower() for n in option_names]
+    spaced = [plain(n) for n in option_names]
 
     if dirs.prefer_compatible:
         for i, n in enumerate(low):
@@ -725,6 +734,9 @@ def match_option_index(option_names: list[str], dirs: "Directives",
         for i, n in enumerate(low):
             if p in n:
                 return i
+        for i, n in enumerate(spaced):
+            if re.search(rf"(?<!\w){re.escape(plain(p))}(?!\w)", n):
+                return i
 
     if legacy_hint:
         h = legacy_hint.replace("_", " ").lower().strip()
@@ -738,7 +750,8 @@ def _path_matches(rel_path: str, entry: str) -> bool:
     """Does a relative file path match a selection entry?
 
     Entries are either an extension ('.dds'), a folder name ('MacOS', 'Patch'),
-    or a filename ('N_SithComM.mdl', or 'N_CommM01.*' for any type). 'Folder/file'
+    or a filename ('N_SithComM.mdl', 'N_CommM01.*' for any type, or 'PFBBL*' for
+    every name that starts that way). 'Folder/file'
     limits a filename to one folder. Matching is case-insensitive and uses
     whole path components (not loose substrings) so 'Patch' can't match
     'patcher.exe'.
@@ -760,6 +773,8 @@ def _path_matches(rel_path: str, entry: str) -> bool:
             return False
     if e.endswith(".*"):
         return fname.rsplit(".", 1)[0] == e[:-2]
+    if e.endswith("*"):
+        return fname.startswith(e[:-1])
     return e == fname or e in parts
 
 
