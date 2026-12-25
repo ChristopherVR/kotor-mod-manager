@@ -149,9 +149,10 @@ export async function onDragHover(
 /** Pick a single executable file. Pass [] to include extensionless Linux tools. */
 export async function pickFile(
   extensions: string[] = ["exe"],
+  title?: string,
 ): Promise<string | null> {
   if (!isTauri()) {
-    const p = window.prompt("Enter file path:");
+    const p = window.prompt(title ?? "Enter file path:");
     return p && p.trim() ? p.trim() : null;
   }
   try {
@@ -159,7 +160,8 @@ export async function pickFile(
     const result = await open({
       multiple: false,
       directory: false,
-      filters: extensions.length ? [{ name: "Executable", extensions }] : undefined,
+      title,
+      filters: extensions.length ? [{ name: extensions[0] === "exe" ? "Executable" : "Files", extensions }] : undefined,
     });
     return typeof result === "string" ? result : null;
   } catch {

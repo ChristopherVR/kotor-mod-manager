@@ -53,11 +53,33 @@ The app downloads mods from their original sources using your accounts.
 
 | What you want to do | Where to go |
 | --- | --- |
-| Install a community build or add a guide of your own | [Builds](docs/images/01-builds.png) |
+| Install a community build or [make your own](#make-your-own-build) | [Builds](docs/images/01-builds.png) |
 | Search, turn mods on or off, or import an archive or folder | [Installed mods](docs/images/library-search.gif) |
 | See which mods change the same files or are incompatible | [Conflicts](docs/images/03-conflicts.png) |
 | Follow an install or export a log for a bug report | [Activity log](docs/images/06-activity.png) |
 | Change the language, choose a download folder, or check for updates | [Settings](docs/images/04-settings.png) |
+
+## Make your own build
+
+On **Builds**, choose **New build** and pick what to start from:
+
+- One or both official builds for that game. Mods they share are only installed once.
+- A guide page from the web, if you have a link to one.
+- Nothing at all, and add every mod yourself.
+
+You can then change it as much as you like:
+
+- **Add mod** takes a link to a mod's page or download, or a file or folder on your
+  computer. You choose which mod it installs after. When two mods change the same
+  file, the one installed later wins.
+- Right-click a mod to take it out of the build, or to open **Install choices**:
+  which installer option to use, which files to leave out, and which old files to
+  delete.
+- The share button saves the build as a small file you can send to someone else.
+  They open it from **New build**. It holds the list and your choices, not the mods
+  themselves, so anything you added from your own computer has to be added again there.
+
+The official builds never change when you edit your own.
 
 ## Downloads and accounts
 
@@ -179,6 +201,21 @@ exporting and re-importing the `HKCU\Software\Classes\nxm` registry key with
 
 Downloads run side by side across sites with a limit per site (`_HOST_LIMITS` in
 `installer/pipeline.py`); installs still run in build order.
+
+### How a build becomes an install
+
+Every build goes through the same steps, whether it is official, custom or an import:
+
+1. `scraper/build_scraper.py` reads a guide into a list of mods. Ids come from the
+   DeadlyStream file number or the mod's name (`installer/mod_ids.py`), never from the
+   position on the page, so a new guide entry does not shift the others.
+2. `installer/build_plan.py` turns a custom build's recipe (sources, added and removed
+   mods, rules) into one list. It also reads and writes shared build files.
+3. `installer/build_overrides.py` holds the extra install rules, keyed by build and mod
+   id. The player's own rules are applied last and win.
+4. `installer/pipeline.py` downloads, unpacks a few mods ahead and installs them in order.
+5. `installer/mod_manager.py` records every file and what it replaced, so a mod can be
+   switched off or removed and the right file comes back.
 
 ### The HoloPatcher shim ("dynamic patcher")
 

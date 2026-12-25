@@ -24,6 +24,22 @@ export interface BuildInfo {
   game: string;
   custom?: boolean;
   url?: string;
+  /** Own builds only: the official builds it starts from, the ids of mods the
+      player added and took out, and their install choices per mod. */
+  sources?: string[];
+  added?: string[];
+  removed?: string[];
+  rules?: Record<string, ModRules>;
+}
+
+/** The player's own install choices for one mod (see installer/build_plan.py). */
+export interface ModRules {
+  option?: string;
+  file_only?: string[];
+  file_except?: string[];
+  delete_before?: string[];
+  delete_after?: string[];
+  no_overwrite?: boolean;
 }
 
 export interface BuildMod {
@@ -53,6 +69,8 @@ export interface BuildMod {
   auto_downloadable?: boolean;
   patch_urls?: string[];
   installed?: boolean;
+  /** Whether installing it takes a DeadlyStream sign-in. */
+  needs_login?: boolean;
 }
 
 export interface AppStatus {
@@ -189,6 +207,11 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
   });
 }
 
+/** The backend's own explanation of a failure, when it gave one. */
+export function errorText(e: any): string {
+  return e?.data?.message || e?.message || "error";
+}
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await send(path, init);
   const data = await res.json().catch(() => ({}));
@@ -213,13 +236,32 @@ export const api = {
       body: JSON.stringify({ id, choice }),
     }),
   builds: () => req<{ builds: BuildInfo[] }>("/api/builds"),
-  addBuild: (label: string, game: string, url: string) =>
+  addBuild: (label: string, game: string, url: string, sources: string[] = []) =>
     req<{ ok: boolean; build: BuildInfo }>("/api/builds", {
       method: "POST",
-      body: JSON.stringify({ label, game, url }),
+      body: JSON.stringify({ label, game, url, sources }),
     }),
   deleteBuild: (key: string) =>
     req<{ ok: boolean }>(`/api/builds/${encodeURIComponent(key)}`, { method: "DELETE" }),
+  importBuild: (path: string) =>
+    req<{ ok: boolean; build: BuildInfo; missing_files: string[] }>("/api/builds/import", {
+      method: "POST", body: JSON.stringify({ path }),
+    }),
+  exportBuild: (key: string) =>
+    req<{ ok: boolean; path: string }>(`/api/builds/${encodeURIComponent(key)}/export`, { method: "POST" }),
+  addBuildMod: (key: string, body: { url: string; name?: string; after?: string }) =>
+    req<{ ok: boolean; file_id: string; name: string }>(
+      `/api/builds/${encodeURIComponent(key)}/mods/add`, { method: "POST", body: JSON.stringify(body) }),
+  removeBuildMod: (key: string, file_id: string) =>
+    req<{ ok: boolean }>(`/api/builds/${encodeURIComponent(key)}/mods/remove`, {
+      method: "POST", body: JSON.stringify({ file_id }),
+    }),
+  restoreBuildMods: (key: string) =>
+    req<{ ok: boolean }>(`/api/builds/${encodeURIComponent(key)}/mods/restore`, { method: "POST" }),
+  setBuildModRules: (key: string, file_id: string, rules: ModRules) =>
+    req<{ ok: boolean; rules: ModRules }>(`/api/builds/${encodeURIComponent(key)}/mods/rules`, {
+      method: "POST", body: JSON.stringify({ file_id, rules }),
+    }),
   sourceSite: () =>
     req<{ url: string; username: string; has_password: boolean }>("/api/source-site"),
   saveSourceSite: (body: { url?: string; username?: string; password?: string; clear_password?: boolean }) =>
@@ -248,17 +290,19 @@ export const api = {
     if (refresh) q.set("refresh", "true");
     const qs = q.toString();
     return req<{ ok: boolean; build_key: string; from_cache?: boolean;
-                 mods: BuildMod[] }>(
+                 mods: BuildMod[]; notes?: string[] }>(
       `/api/builds/${key}/load${qs ? `?${qs}` : ""}`, { method: "POST" });
   },
   startInstall: (
     build_key: string,
     game_path?: string,
     selected_file_ids?: string[],
+    profile?: string,
   ) =>
     req<{ ok: boolean; total: number; game_path: string }>("/api/install/start", {
       method: "POST",
       body: JSON.stringify({ build_key, unattended: true, game_path, selected_file_ids,
+        profile: profile ?? "",
         gamefront_browser: isTauri() }),
     }),
   gamefrontRequest: () => req<{ request: GameFrontRequest | null }>("/api/gamefront/request"),

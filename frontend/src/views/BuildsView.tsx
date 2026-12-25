@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import {
   Play, Pause, Square, AlertTriangle, RotateCcw, Download, X, FolderInput, UploadCloud,
-  FolderOpen, ScrollText, Plus, Trash2,
+  FolderOpen, ScrollText, Plus, Trash2, PackagePlus, Share2, SlidersHorizontal, Undo2,
   Search,
 } from "lucide-react";
-import { api, type BuildInfo, type BuildMod } from "@/lib/api";
+import { api, errorText, type BuildInfo, type BuildMod } from "@/lib/api";
 import { pickDirectory, onFilesDropped, onDragHover } from "@/lib/tauri";
 import { ModList, type ModRuntime } from "@/components/ModList";
 import { ContextMenu, type ContextMenuItem } from "@/components/ui/context-menu";
 import { BuildModDetail } from "@/components/BuildModDetail";
 import { AddBuildDialog } from "@/components/AddBuildDialog";
+import { AddModDialog } from "@/components/AddModDialog";
+import { ModRulesDialog } from "@/components/ModRulesDialog";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Progress } from "@/components/ui/progress";
@@ -20,6 +22,10 @@ import { useT } from "@/lib/i18n";
 
 /** How many Nexus mods in one install before the player is warned about Nexus's limits. */
 const NEXUS_LIMIT_WARN_AT = 15;
+
+/** What the default selection depends on; while it is the same, ticks are kept. */
+const scopeOf = (build: string, mods: BuildMod[]) =>
+  `${build}:${mods.map((m) => `${m.file_id}:${!!m.installed}`).join(",")}`;
 
 interface BuildsViewProps {
   active: boolean;
@@ -67,6 +73,8 @@ export function BuildsView(props: BuildsViewProps) {
   const [dragActive, setDragActive] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number; mod: BuildMod } | null>(null);
   const [showAddBuild, setShowAddBuild] = useState(false);
+  const [showAddMod, setShowAddMod] = useState(false);
+  const [rulesMod, setRulesMod] = useState<BuildMod | null>(null);
   const [installError, setInstallError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const visibleMods = useMemo(() => {
@@ -80,6 +88,40 @@ export function BuildsView(props: BuildsViewProps) {
   const onBuildAdded = async (build: BuildInfo) => {
     await refreshBuilds();
     onSelectBuild(build.key);
+  };
+
+  // After an edit to the player's own build: read it again, keeping their ticks.
+  const reloadOwnBuild = async (added?: string) => {
+    if (added) addLog(t("builds.modAdded", { name: added, label: selectedBuildInfo?.label ?? "" }), "success");
+    try {
+      const [, r] = await Promise.all([
+        refreshBuilds(), api.loadBuild(selectedBuild, activeProfile || undefined, false)]);
+      const known = new Set(mods.map((m) => m.file_id));
+      const next = r.mods.filter((m) => known.has(m.file_id) ? selected.has(m.file_id) : !m.installed);
+      selectionScope.current = scopeOf(selectedBuild, r.mods);
+      setSelected(new Set(next.map((m) => m.file_id)));
+      setMods(r.mods);
+    } catch (e: any) {
+      addLog(`Load failed: ${errorText(e)}`, "error");
+    }
+  };
+
+  const editOwnBuild = async (change: Promise<unknown>) => {
+    try {
+      await change;
+      await reloadOwnBuild();
+    } catch (e: any) {
+      addLog(t("builds.editFailed", { error: errorText(e) }), "error");
+    }
+  };
+
+  const shareBuild = async () => {
+    try {
+      const r = await api.exportBuild(selectedBuild);
+      addLog(t("builds.shared", { path: r.path }), "success");
+    } catch (e: any) {
+      addLog(t("builds.shareFailed", { error: errorText(e) }), "error");
+    }
   };
 
   const deleteSelectedBuild = async () => {
@@ -101,7 +143,7 @@ export function BuildsView(props: BuildsViewProps) {
 
   // Select all mods by default, but skip already-installed ones.
   useEffect(() => {
-    const scope = `${selectedBuild}:${mods.map(m => `${m.file_id}:${!!m.installed}`).join(",")}`;
+    const scope = scopeOf(selectedBuild, mods);
     if (selectionScope.current === scope) return;
     selectionScope.current = scope;
     setSelected(new Set(mods.filter(m => !m.installed).map((m) => m.file_id)));
@@ -173,8 +215,17 @@ export function BuildsView(props: BuildsViewProps) {
     if (!selectedBuild) return;
     let cancelled = false;
     api.loadBuild(selectedBuild, activeProfile || undefined, false)
-      .then(r => { if (!cancelled) setMods(r.mods); })
-      .catch(() => {});
+      .then(r => {
+        if (cancelled) return;
+        setMods(r.mods);
+        r.notes?.forEach((n) => addLog(n, "warning"));
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        // Never leave the last build's mods on screen under this one's name.
+        setMods([]);
+        addLog(`Load failed: ${errorText(e)}`, "error");
+      });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedBuild, activeProfile]);
@@ -185,6 +236,7 @@ export function BuildsView(props: BuildsViewProps) {
     try {
       const r = await api.loadBuild(selectedBuild, activeProfile || undefined, refresh);
       setMods(r.mods);
+      r.notes?.forEach((n) => addLog(n, "warning"));
       const alreadyInstalled = r.mods.filter(m => m.installed).length;
       const where = r.from_cache ? " from your saved copy" : "";
       const msg = alreadyInstalled > 0
@@ -199,7 +251,9 @@ export function BuildsView(props: BuildsViewProps) {
   };
 
   const startInstall = async () => {
-    if (!loggedIn) { requestLogin(); return; }
+    // Mods from other sites, or the player's own files, need no DeadlyStream account.
+    const needsLogin = mods.some((m) => selected.has(m.file_id) && m.needs_login !== false);
+    if (!loggedIn && needsLogin) { requestLogin(); return; }
     if (mods.length === 0) { addLog("Load a mod list first.", "warning"); return; }
     if (selectedCount === 0) { addLog(t("builds.selectNoneWarn"), "warning"); return; }
     setInstallError(null);
@@ -226,7 +280,7 @@ export function BuildsView(props: BuildsViewProps) {
       }))) return;
     }
     try {
-      await api.startInstall(selectedBuild, undefined, fileIds);
+      await api.startInstall(selectedBuild, undefined, fileIds, activeProfile || undefined);
       setRunning(true);
     } catch (e: any) {
       const err = e?.data?.error;
@@ -239,7 +293,7 @@ export function BuildsView(props: BuildsViewProps) {
         const dir = await pickDirectory(t("builds.pickGameFolder", { game: e.data.game }));
         if (!dir) return;
         try {
-          await api.startInstall(selectedBuild, dir, fileIds);
+          await api.startInstall(selectedBuild, dir, fileIds, activeProfile || undefined);
           setRunning(true);
         } catch (e2: any) {
           const msg = e2?.data?.error === "game_path_invalid"
@@ -294,6 +348,11 @@ export function BuildsView(props: BuildsViewProps) {
   const menuItems = (mod: BuildMod): ContextMenuItem[] => [
     { label: t("modDetail.viewDetails"), icon: ScrollText, onSelect: () => setOpenMod(mod) },
     { label: t("builds.openDownloadFolder"), icon: FolderOpen, onSelect: () => openDownloadFolder(mod) },
+    ...(selectedBuildInfo?.custom && !running ? [
+      { label: t("rules.menu"), icon: SlidersHorizontal, onSelect: () => setRulesMod(mod) },
+      { label: t("builds.removeMod"), icon: Trash2, danger: true,
+        onSelect: () => { editOwnBuild(api.removeBuildMod(selectedBuild, mod.file_id)); } },
+    ] : []),
   ];
 
   const showBanner = !!patcherName;
@@ -380,7 +439,19 @@ export function BuildsView(props: BuildsViewProps) {
         >
           <Plus /> {t("builds.addBuild")}
         </Button>
-        {selectedBuildInfo?.custom && !running && (
+        {selectedBuildInfo?.custom && !running && <>
+          <Button variant="outline" size="sm" onClick={() => setShowAddMod(true)} title={t("builds.addModHint")}>
+            <PackagePlus /> {t("builds.addMod")}
+          </Button>
+          {!!selectedBuildInfo.removed?.length && (
+            <Button variant="ghost" size="sm" title={t("builds.restoreModsHint")}
+              onClick={() => editOwnBuild(api.restoreBuildMods(selectedBuild))}>
+              <Undo2 /> {t("builds.restoreMods", { count: selectedBuildInfo.removed.length })}
+            </Button>
+          )}
+          <Button variant="ghost" size="icon" onClick={shareBuild} title={t("builds.share")} aria-label={t("builds.share")}>
+            <Share2 />
+          </Button>
           <Button
             variant="ghost"
             size="icon"
@@ -390,7 +461,7 @@ export function BuildsView(props: BuildsViewProps) {
           >
             <Trash2 />
           </Button>
-        )}
+        </>}
       </div>
 
       {mods.length > 0 && (
@@ -514,7 +585,28 @@ export function BuildsView(props: BuildsViewProps) {
         onClose={() => setShowAddBuild(false)}
         onAdded={onBuildAdded}
         addLog={addLog}
+        builds={builds}
+        current={selectedBuildInfo}
       />
+
+      {selectedBuildInfo?.custom && (
+        <AddModDialog
+          open={showAddMod}
+          onClose={() => setShowAddMod(false)}
+          build={selectedBuildInfo}
+          mods={mods}
+          onChanged={reloadOwnBuild}
+        />
+      )}
+      {selectedBuildInfo?.custom && rulesMod && (
+        <ModRulesDialog
+          key={rulesMod.file_id}
+          onClose={() => setRulesMod(null)}
+          build={selectedBuildInfo}
+          mod={rulesMod}
+          onChanged={() => { reloadOwnBuild(); }}
+        />
+      )}
     </div>
   );
 }

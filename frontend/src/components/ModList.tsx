@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { FolderOpen, CheckCircle2, FileText } from "lucide-react";
 import type { BuildMod, ModStatus } from "@/lib/api";
 import { STATUS_META, ACTIVE_STATUSES } from "@/lib/status";
@@ -25,7 +25,9 @@ export const DEFAULT_RUNTIME: ModRuntime = {
   progressLabel: "",
 };
 
-function Row({
+// Memoised: while a build downloads, the runtime changes several times a second,
+// and without this every one of the 200 rows is drawn again each time.
+const Row = memo(function Row({
   mod,
   rt,
   onOpen,
@@ -38,8 +40,8 @@ function Row({
 }: {
   mod: BuildMod;
   rt: ModRuntime;
-  onOpen?: () => void;
-  onContextMenu?: (e: MouseEvent) => void;
+  onOpen?: (mod: BuildMod) => void;
+  onContextMenu?: (e: MouseEvent, mod: BuildMod) => void;
   selectable?: boolean;
   selected?: boolean;
   onToggle?: (fileId: string) => void;
@@ -58,11 +60,11 @@ function Row({
       data-fileid={mod.file_id}
       role={onOpen ? "button" : undefined}
       tabIndex={onOpen ? 0 : undefined}
-      onClick={onOpen}
-      onContextMenu={onContextMenu}
+      onClick={onOpen && (() => onOpen(mod))}
+      onContextMenu={onContextMenu && ((e) => onContextMenu(e, mod))}
       onKeyDown={
         onOpen
-          ? (e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onOpen(); } }
+          ? (e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onOpen(mod); } }
           : undefined
       }
       className={cn(
@@ -170,7 +172,7 @@ function Row({
       )}
     </div>
   );
-}
+});
 
 /** How long the list leaves the scroll position alone after the player scrolls it. */
 const USER_SCROLL_PAUSE_MS = 10_000;
@@ -198,6 +200,18 @@ export function ModList({
 }) {
   const t = useT();
   const containerRef = useRef<HTMLDivElement>(null);
+
+  // The parent makes new handlers each time it draws. Rows get ones that never
+  // change and call whichever is current.
+  const handlers = useRef({ onOpenMod, onContextMenu, onToggle, onManualOpen, onManualDone });
+  useEffect(() => { handlers.current = { onOpenMod, onContextMenu, onToggle, onManualOpen, onManualDone }; });
+  const stable = useMemo(() => ({
+    open: (m: BuildMod) => handlers.current.onOpenMod?.(m),
+    menu: (e: MouseEvent, m: BuildMod) => handlers.current.onContextMenu?.(e, m),
+    toggle: (id: string) => handlers.current.onToggle?.(id),
+    manualOpen: (m: BuildMod) => handlers.current.onManualOpen?.(m),
+    manualDone: (m: BuildMod) => handlers.current.onManualDone?.(m),
+  }), []);
 
   const userScrolledAt = useRef(0);
   const noteUserScroll = () => { userScrolledAt.current = Date.now(); };
@@ -248,13 +262,13 @@ export function ModList({
           key={m.file_id}
           mod={m}
           rt={runtime[m.file_id] ?? DEFAULT_RUNTIME}
-          onOpen={onOpenMod ? () => onOpenMod(m) : undefined}
-          onContextMenu={onContextMenu ? (e) => onContextMenu(e, m) : undefined}
+          onOpen={onOpenMod && stable.open}
+          onContextMenu={onContextMenu && stable.menu}
           selectable={selectable}
           selected={selected?.has(m.file_id)}
-          onToggle={onToggle}
-          onManualOpen={onManualOpen}
-          onManualDone={onManualDone}
+          onToggle={onToggle && stable.toggle}
+          onManualOpen={onManualOpen && stable.manualOpen}
+          onManualDone={onManualDone && stable.manualDone}
         />
       ))}
     </div>

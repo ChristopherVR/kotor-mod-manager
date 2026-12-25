@@ -286,3 +286,93 @@ for (const [error, done] of [["rate_limited", true], ["rejected", false]] as con
     await expect(wizard.getByRole("button", { name: done ? "Next" : "Skip for now", exact: true })).toBeVisible();
   });
 }
+
+// The player's own builds ---------------------------------------------------
+
+async function mockOwnBuild(page: Page) {
+  const own = {
+    key: "custom_1", label: "My build", game: "KOTOR1", custom: true, url: "",
+    sources: ["k1_full"], added: [], removed: ["999"], rules: { "101": { option: "Brown robes" } },
+  };
+  const sent: { path: string; body: any }[] = [];
+  await page.route("http://127.0.0.1:8756/api/builds**", async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (route.request().method() === "POST" && !path.endsWith("/load")) {
+      sent.push({ path, body: route.request().postDataJSON() });
+      await route.fulfill({ json: { ok: true, build: own, name: "Extra mod", file_id: "guide:extra", rules: {} } });
+      return;
+    }
+    if (path === "/api/builds") {
+      await route.fulfill({ json: { builds: [
+        { key: "k1_full", label: "KOTOR 1 - Full Build", game: "KOTOR1" },
+        { key: "k1_spoilerfree", label: "KOTOR 1 - Spoiler-Free", game: "KOTOR1" },
+        { key: "k2_full", label: "KOTOR 2 - Full Build", game: "KOTOR2" }, own] } });
+      return;
+    }
+    await route.fallback();
+  });
+  await page.route("http://127.0.0.1:8756/api/builds/**", async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/load")) { await route.fallback(); return; }
+    sent.push({ path, body: route.request().postDataJSON() });
+    await route.fulfill({ json: { ok: true, build: own, name: "Extra mod", file_id: "guide:extra", rules: {} } });
+  });
+  await page.reload();
+  await expect(page.getByRole("checkbox", { name: "Community Patch", exact: true })).toBeVisible();
+  return sent;
+}
+
+test("two official builds can be combined into a new one", async ({ page }) => {
+  const sent = await mockOwnBuild(page);
+  await page.getByRole("button", { name: "New build", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  // The build on screen is ticked already; the other game's builds are not offered.
+  await expect(dialog.getByRole("checkbox", { name: "KOTOR 1 - Full Build" })).toBeChecked();
+  await expect(dialog.getByRole("checkbox", { name: "KOTOR 2 - Full Build" })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Create build", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("Give the build a name first.");
+  await dialog.getByLabel("Name", { exact: true }).fill("Both");
+  await dialog.getByRole("checkbox", { name: "KOTOR 1 - Spoiler-Free" }).click();
+  await dialog.getByRole("button", { name: "Create build", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(sent[0]).toEqual({ path: "/api/builds",
+    body: { label: "Both", game: "KOTOR1", url: "", sources: ["k1_full", "k1_spoilerfree"] } });
+  await expect(page.getByRole("button", { name: "Add mod", exact: true })).toBeVisible();
+});
+
+test("an own build can be edited and keeps the selection", async ({ page }) => {
+  const sent = await mockOwnBuild(page);
+  await expect(page.getByRole("button", { name: "Add mod", exact: true })).toHaveCount(0);
+  await page.getByRole("combobox", { name: "Mod builds" }).selectOption("custom_1");
+  await page.getByRole("checkbox", { name: "Community Patch", exact: true }).click();
+
+  await page.getByRole("button", { name: "Add mod", exact: true }).click();
+  await page.getByLabel("Link or file").fill("https://mega.nz/file/a#b");
+  await page.getByLabel("Install after").selectOption("101");
+  await page.getByRole("dialog").getByRole("button", { name: "Add mod", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: "Community Patch", exact: true })).not.toBeChecked();
+
+  await page.getByText("Graphics mod 1", { exact: true }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Install choices" }).click();
+  await expect(page.getByLabel("Installer option")).toHaveValue("Brown robes");
+  await page.getByLabel("Leave out these files or folders").fill("Extras\n\n .txi ");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+
+  await page.getByText("Graphics mod 2", { exact: true }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Take out of this build" }).click();
+  await page.getByRole("button", { name: "Put back 1 removed" }).click();
+
+  await expect.poll(() => sent.map(s => s.path.split("/mods/")[1])).toEqual(["add", "rules", "remove", "restore"]);
+  expect(sent[0].body).toEqual({ url: "https://mega.nz/file/a#b", name: "", after: "101" });
+  expect(sent[1].body.rules).toMatchObject({ option: "Brown robes", file_except: ["Extras", ".txi"], file_only: [] });
+  expect(sent[2].body).toEqual({ file_id: "102" });
+});
+
+test("an install goes to the active copy of the game", async ({ page }) => {
+  await page.route("http://127.0.0.1:8756/api/install/start", route =>
+    route.fulfill({ json: { ok: true, total: 60, game_path: "" } }));
+  const started = page.waitForRequest(r => r.url().endsWith("/api/install/start"));
+  await page.getByRole("button", { name: "Install 60 mods", exact: true }).click();
+  expect((await started).postDataJSON()).toMatchObject({ profile: "KOTOR1", build_key: "k1_full" });
+});
