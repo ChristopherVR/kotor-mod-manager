@@ -44,6 +44,7 @@ from backend.models import (
     build_mod_to_dict,
     pipeline_mod_to_dict,
 )
+from installer import screen_size
 from installer._version import __version__
 from installer.config_loader import find_system_holopatcher
 from installer.pipeline import ModStatus, Pipeline
@@ -56,38 +57,6 @@ BUILD_LABELS = {
     "k2_full":        "KOTOR 2 - Full Build",
     "k2_spoilerfree": "KOTOR 2 - Spoiler-Free",
 }
-
-
-def _screen_resolution() -> str:
-    """The primary display's resolution, used to pick ONE variant when a mod
-    ships separate multi-gigabyte packs per resolution."""
-    if sys.platform == "win32":
-        try:
-            import ctypes
-            user32 = ctypes.windll.user32
-            try:
-                user32.SetProcessDPIAware()
-            except Exception:
-                pass
-            w, h = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
-            if w and h:
-                return f"{w}x{h}"
-        except Exception:
-            pass
-    elif sys.platform.startswith("linux"):
-        # Primary output first, else the first connected one.
-        try:
-            import re
-            import subprocess
-            out = subprocess.run(["xrandr", "--query"], capture_output=True,
-                                 text=True, timeout=3).stdout
-            modes = re.findall(r"^\S+ connected( primary)? (\d+)x(\d+)\+", out, re.M)
-            modes.sort(key=lambda m: not m[0])  # primary first
-            if modes:
-                return f"{modes[0][1]}x{modes[0][2]}"
-        except Exception:
-            pass
-    return "1920x1080"
 
 
 def _all_builds() -> list[dict]:
@@ -578,6 +547,9 @@ def set_settings(s: SettingsModel) -> dict:
     from scraper import nexus
     previous_key = conf.get("nexus_api_key", "")
     conf.update(s.model_dump())
+    # Unreadable text is kept so the player can see and correct it.
+    conf["preferred_resolution"] = (screen_size.normalize(s.preferred_resolution)
+                                    or s.preferred_resolution.strip())
     conf["nexus_api_key"] = nexus.clean_key(s.nexus_api_key)
     if conf["nexus_api_key"] != previous_key:
         nexus.forget_rate_limits()  # They were the previous account's.
@@ -1094,7 +1066,7 @@ def install_start(req: StartInstallRequest) -> dict:
         game_key=scope,
         game_type=game,
         language=conf.get("language", "en"),
-        screen_resolution=conf.get("preferred_resolution") or _screen_resolution(),
+        screen_resolution=screen_size.choose(conf.get("preferred_resolution", "")),
         gamefront_browser=req.gamefront_browser,
     )
     state.pipeline.start()

@@ -339,6 +339,7 @@ export const de: Dict = {
 
   "settings.general.screenSize": "Bildschirmgröße für Widescreen-Mods",
   "settings.general.screenSizeHint": "Leer lassen, um die Größe Ihres Bildschirms zu verwenden. Wird für die passenden Menüdateien und die Programmdatei des Spiels genutzt.",
+  "settings.general.screenSizeInvalid": "Geben Sie die Größe als Breite x Höhe an, zum Beispiel 1280x800, oder lassen Sie das Feld leer.",
   // Questions from the installer
   "confirm.continue": "Fortfahren",
   "confirm.skip": "Vorerst überspringen",

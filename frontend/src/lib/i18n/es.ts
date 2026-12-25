@@ -339,6 +339,7 @@ export const es: Dict = {
 
   "settings.general.screenSize": "Tamaño de pantalla para mods panorámicos",
   "settings.general.screenSizeHint": "Déjalo vacío para usar el tamaño de tu pantalla. Se usa para elegir los archivos de menú y preparar el programa del juego.",
+  "settings.general.screenSizeInvalid": "Escribe el tamaño como ancho x alto, por ejemplo 1280x800, o déjalo vacío.",
   // Questions from the installer
   "confirm.continue": "Continuar",
   "confirm.skip": "Omitir por ahora",

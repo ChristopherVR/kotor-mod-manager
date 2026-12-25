@@ -400,6 +400,7 @@ export const en: Dict = {
 
   "settings.general.screenSize": "Screen size for widescreen mods",
   "settings.general.screenSizeHint": "Leave empty to use your screen's size. Used to pick the right menu files and to set up the game program file.",
+  "settings.general.screenSizeInvalid": "Write the size as width x height, for example 1280x800, or leave it empty.",
   // Questions from the installer
   "confirm.continue": "Continue",
   "confirm.skip": "Skip for now",

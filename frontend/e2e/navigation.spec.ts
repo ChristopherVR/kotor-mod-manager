@@ -106,6 +106,22 @@ test("saving General keeps credentials saved in Account", async ({ page }) => {
   });
 });
 
+test("saving General keeps the screen size, however it was typed", async ({ page }) => {
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const size = page.getByLabel("Screen size for widescreen mods", { exact: true });
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  await size.fill("big");
+  await expect(save).toBeDisabled();
+  await expect(page.getByText("Write the size as width x height", { exact: false })).toBeVisible();
+  await size.fill("1280 * 800");
+  const saved = page.waitForRequest(r => r.url().endsWith("/api/settings") && r.method() === "POST");
+  await save.click();
+  expect((await saved).postDataJSON()).toMatchObject({ preferred_resolution: "1280x800" });
+  await page.reload();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(size).toHaveValue("1280x800");
+});
+
 test("General editing waits for saved settings to load", async ({ page }) => {
   let releaseSettings!: () => void;
   const settingsReady = new Promise<void>(resolve => { releaseSettings = resolve; });

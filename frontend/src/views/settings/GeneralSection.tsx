@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { FolderOpen, Wand2 } from "lucide-react";
 import { api, type Settings } from "@/lib/api";
+import { normalizeScreenSize } from "@/lib/screenSize";
 import { pickDirectory } from "@/lib/tauri";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -92,13 +93,21 @@ export function GeneralSection({ addLog, onRunSetup }: GeneralSectionProps) {
     if (dir) { setSaved(false); setS((prev) => ({ ...prev, download_dir: dir })); }
   };
 
+  const screenSizeInvalid = normalizeScreenSize(s.preferred_resolution ?? "") === null;
+
   const save = async () => {
+    if (screenSizeInvalid) return;
     setSaving(true);
     setSaved(false);
     try {
       // Other tabs may have saved credentials or a patcher path since we opened.
       const latest = await api.getSettings();
-      await api.setSettings({ ...latest, download_dir: s.download_dir, language: locale });
+      const screenSize = normalizeScreenSize(s.preferred_resolution ?? "");
+      await api.setSettings({
+        ...latest, download_dir: s.download_dir, language: locale,
+        preferred_resolution: screenSize ?? "",
+      });
+      setS(prev => ({ ...prev, preferred_resolution: screenSize ?? "" }));
       setSaved(true);
       addLog("Settings saved.", "success");
     } catch (e: any) {
@@ -194,17 +203,22 @@ export function GeneralSection({ addLog, onRunSetup }: GeneralSectionProps) {
             </p>
           </div>
           <div className="space-y-1.5">
-            <Label>{t("settings.general.screenSize")}</Label>
+            <Label htmlFor="screen-size">{t("settings.general.screenSize")}</Label>
             <Input
+              id="screen-size"
               value={s.preferred_resolution ?? ""}
+              aria-invalid={screenSizeInvalid}
+              aria-describedby="screen-size-hint"
               disabled={loading || saving}
               placeholder="1920x1080"
-              onChange={(e) => { setSaved(false); setS({ ...s, preferred_resolution: e.target.value.trim() }); }}
+              onChange={(e) => { setSaved(false); setS({ ...s, preferred_resolution: e.target.value }); }}
             />
-            <p className="text-xs text-muted-foreground">{t("settings.general.screenSizeHint")}</p>
+            <p id="screen-size-hint" className={screenSizeInvalid ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
+              {t(screenSizeInvalid ? "settings.general.screenSizeInvalid" : "settings.general.screenSizeHint")}
+            </p>
           </div>
           <div className="flex items-center gap-3">
-            <Button onClick={save} disabled={loading || saving}>
+            <Button onClick={save} disabled={loading || saving || screenSizeInvalid}>
               {saving ? t("common.saving") : t("common.save")}
             </Button>
             {saved && <span className="text-xs text-[hsl(var(--success))]">{t("common.saved")}</span>}
