@@ -182,6 +182,7 @@ class PipelineMod:
     options_run: Optional[list[str]] = None
     # The patches run for the part being installed, for the library.
     patches: list[dict] = field(default_factory=list)
+    inside: list[str] = field(default_factory=list)
     # Unpacked and examined, but not installed yet. What went wrong is kept, and
     # the log lines too, so both appear at the mod's own turn.
     unpacked: bool = False
@@ -298,6 +299,7 @@ class Pipeline:
         game_type: str = "",
         record_to_library: bool = True,
         language: str = "en",
+        ask_if_installed: bool = True,
         screen_resolution: str = "1920x1080",
         gamefront_browser: bool = False,
     ):
@@ -335,6 +337,9 @@ class Pipeline:
         self._game_before: "Optional[patch_presence.GameBefore]" = None
         self._leave_all_present = False
         self._foreign_files = False
+        # Patcher mods in the library since a version that kept no record of patches.
+        self._old_records: set[str] = set()
+        self._ask_if_installed = ask_if_installed      # the player can switch this off
         # When True, never fall back to a manual GUI click (fully unattended).
         self._auto_unattended = auto_unattended
         # Mod-manager recording. game_key is the manifest scope (profile id or
@@ -1815,7 +1820,7 @@ class Pipeline:
                 self._install_progress(pm, (i - 1) / total, f"{plan.method.name} ({i}/{total})")
                 self._prepare(pm, plan)
                 pre = self._pre_install_snapshot(plan, pm)
-                pm.patches = []
+                pm.patches, pm.inside = [], []
                 try:
                     self._install_one(pm, plan)
                     any_succeeded = True
@@ -2381,6 +2386,7 @@ class Pipeline:
         finally:
             pm.patches += done
             for g in guards:
+                pm.inside = _dedupe_keep_order([*pm.inside, *g.brought()])
                 g.close()
         pm.options_run = _dedupe_keep_order(
             [*(pm.options_run or []), *(o.name for _, o, _, _ in steps if o)])
@@ -2441,9 +2447,10 @@ class Pipeline:
         if before is None:
             return set()
         ref = str(_library_ref(pm.build_mod))
-        others = {f.rel_path.lower() for m in self._library()
-                  if m.enabled and str(m.source_ref) != ref
-                  for f in (*m.deployed_files, *m.baked_files)}
+        others = patch_presence.explained_by(
+            [m for m in self._library() if str(m.source_ref) != ref])
+        # An older version of the app installed it, and nothing in the game can tell.
+        recorded = ref in self._old_records
         found, names = set(), []
         for _i, option, ini, key in steps:
             if key in self._applied or key in self._applied_lost:
@@ -2453,7 +2460,7 @@ class Pipeline:
             except Exception as e:      # a file it cannot read must not stop the install
                 self._log(f"    (could not check whether this is in your game: {e})", "muted")
                 continue
-            if there:
+            if there or there is None and recorded:
                 found.add(key)
                 names.append(option.name if option else pm.build_mod.name)
             elif there is None and self._foreign_files:
@@ -2479,6 +2486,10 @@ class Pipeline:
     def _look_at_game(self) -> None:
         """Remember what is in the game before this run changes anything."""
         self._game_before, self._foreign_files = None, False
+        if not self._ask_if_installed:
+            return
+        self._old_records = {str(m.source_ref) for m in self._library()
+                             if m.enabled and m.baked_files and m.inside is None and not m.patches}
         try:
             self._game_before = before = patch_presence.GameBefore(self._game_path)
             known = {f.rel_path.lower() for m in self._library()
@@ -3296,6 +3307,7 @@ class Pipeline:
                     deploy_kind=mod_manager.DeployKind.BAKED.value,
                     snapshot_before=pre.get("before"), snapshot_after=after,
                     options=pm.options_run or [], patches=pm.patches,
+                    inside=pm.inside,
                     build_key=mod.build_key, option_hint=mod.option_hint,
                     readme_text=plan.readme_text, game_type=self._game_type,
                     source_slug=mod.slug, category=getattr(mod, "category", "") or "",

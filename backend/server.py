@@ -633,6 +633,7 @@ def get_settings() -> dict:
         "seven_zip_path": conf.get("seven_zip_path", ""),
         "nexus_api_key": conf.get("nexus_api_key", ""),
         "preferred_resolution": conf.get("preferred_resolution", ""),
+        "ask_if_installed": conf.get("ask_if_installed", True),
     }
 
 
@@ -1229,6 +1230,7 @@ def install_start(req: StartInstallRequest) -> dict:
         game_key=scope,
         game_type=game,
         language=conf.get("language", "en"),
+        ask_if_installed=conf.get("ask_if_installed", True),
         screen_resolution=screen_size.choose(conf.get("preferred_resolution", "")),
         gamefront_browser=req.gamefront_browser,
     )

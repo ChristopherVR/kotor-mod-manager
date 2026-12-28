@@ -23,6 +23,7 @@ class SettingsModel(BaseModel):
     custom_patcher_path: str = ""
     seven_zip_path: str = ""
     nexus_api_key: str = ""
+    ask_if_installed: bool = True     # ask before patching in a mod that seems to be there
     preferred_resolution: str = ""    # e.g. 1920x1080; empty = detect the screen
 
 

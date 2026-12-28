@@ -17,6 +17,7 @@ import tempfile
 from pathlib import Path
 from typing import Optional
 
+from installer import patch_presence
 from installer.mod_manager import snapshot_targets
 from installer.pathcase import resolve_ci
 
@@ -73,6 +74,12 @@ class PatchGuard:
         """Files the run changed, added or removed."""
         now = snapshot_targets(self._game)
         return [rel for rel in {**self._before, **now} if self._before.get(rel) != now.get(rel)]
+
+    def brought(self) -> list[str]:
+        """What the run put inside files the whole game shares."""
+        return [item for rel in self.changed()
+                for item in patch_presence.brought(
+                    rel, self._saved.get(rel), resolve_ci(self._game, rel))]
 
     def undo(self) -> bool:
         """Put the game back as it was. False when some of it could not be."""

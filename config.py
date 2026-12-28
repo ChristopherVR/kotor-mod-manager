@@ -26,6 +26,9 @@ DEFAULTS = {
     "last_seen_version": "",
     # Set once the player has been through (or skipped) the first-run setup.
     "setup_done": False,
+    # Before patching a mod in, look whether it is in the game already without the
+    # app having a record of it, and ask.
+    "ask_if_installed": True,
     # Optional path to a user-supplied headless patcher exe (overrides the
     # bundled HoloPatcher). Must be HoloPatcher-CLI-compatible.
     "custom_patcher_path": "",

@@ -124,6 +124,9 @@ class InstalledMod:
     options: Optional[list[str]] = None
     # The patches that were run: {"id", "files", "order"}. See applied_patches.
     patches: list[dict] = field(default_factory=list)
+    # What the patches put inside files the whole game shares, see
+    # patch_presence.brought. None: not known (an older version of the app).
+    inside: Optional[list[str]] = None
     # Incompatibilities the mod declares about ITSELF (parsed from its readme).
     incompatibilities: list[str] = field(default_factory=list)
     notes: str = ""
@@ -442,6 +445,7 @@ def _fold_into(keeper: InstalledMod, other: InstalledMod) -> None:
         keeper.deploy_kind = DeployKind.BAKED.value
         keeper.state = ModState.BAKED.value
         keeper.enabled = True
+    had_patches = bool(keeper.baked_files)
     baked = {f.rel_path: f for f in keeper.baked_files}
     for f in other.baked_files:
         old = baked.get(f.rel_path)
@@ -452,6 +456,8 @@ def _fold_into(keeper: InstalledMod, other: InstalledMod) -> None:
     keeper.baked_files = list(baked.values())
     if other.options is not None:
         keeper.options = list(dict.fromkeys([*(keeper.options or []), *other.options]))
+    if other.inside is not None and (keeper.inside is not None or not had_patches):
+        keeper.inside = list(dict.fromkeys([*(keeper.inside or []), *other.inside]))
     new = {p["id"] for p in other.patches}
     keeper.patches = [p for p in keeper.patches if p["id"] not in new] + other.patches
     for inc in other.incompatibilities:
@@ -760,6 +766,7 @@ def record_install(
     displaced: Optional[dict[str, str]] = None,
     options: Optional[list[str]] = None,
     patches: Optional[list[dict]] = None,
+    inside: Optional[list[str]] = None,
 ) -> InstalledMod:
     """
     Record a completed install into the per-game manifest.
@@ -828,6 +835,7 @@ def record_install(
             deployed_files=deployed, baked_files=baked,
             incompatibilities=parse_incompatibilities(readme_text),
             options=options,
+            inside=inside,
             patches=[{**p, "order": load_order} for p in patches or []],
         )
         # One mod can be recorded several times: once per component of a

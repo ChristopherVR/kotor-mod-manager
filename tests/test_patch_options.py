@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from installer import mod_manager as mm
-from installer import patch_options, patcher_strategy as ps, pipeline as plmod
+from installer import patch_options, patch_presence, patcher_strategy as ps, pipeline as plmod
 from installer.build_directives import Directives, match_option_index, parse_directives
 from installer.detector import _parse_namespaces
 from installer.patch_guard import PatchGuard
@@ -97,7 +97,7 @@ def _mod(tmp_path, name, options=(), guide="", build="k1_full", file_id="", exe=
                     build_key=build, instructions=guide, source_host="local")
 
 
-def _run(mods, game, tmp_path, answer=None):
+def _run(mods, game, tmp_path, answer=None, **kw):
     log, asked, holder = [], [], {}
 
     def on_confirm(rid, title, body, options):
@@ -106,7 +106,7 @@ def _run(mods, game, tmp_path, answer=None):
         threading.Timer(0.01, lambda: holder["p"].answer_confirm(rid, reply)).start()
     p = holder["p"] = Pipeline(mods, game, tmp_path / "dl", None, game_key="KOTOR1",
                                auto_unattended=True, on_log=lambda m, t="": log.append(m),
-                               on_confirm=on_confirm if answer is not None else None)
+                               on_confirm=on_confirm if answer is not None else None, **kw)
     p._run()
     return p, "\n".join(log), asked
 
@@ -415,8 +415,8 @@ def test_a_new_mod_is_installed_without_a_question(game, tmp_path, patcher):
 
 def test_one_answer_can_cover_every_mod_like_it(game, tmp_path, patcher):
     for n in ("One", "Two", "Three"):
-        _by_hand(game, n, (f"{n}.utc",))
-    mods = [_seller(tmp_path, n, (f"{n}.utc",)) for n in ("One", "Two", "Three")]
+        _by_hand(game, n, (f"{n}.utc", f"{n}.dlg"))
+    mods = [_seller(tmp_path, n, (f"{n}.utc", f"{n}.dlg")) for n in ("One", "Two", "Three")]
     _, _, asked = _run(mods, game, tmp_path, lambda t, o: o[2])
     assert not _area(game) and len(asked) == 1
 
@@ -463,23 +463,32 @@ def _presence(game, tmp_path, ini, files, others=()):
 
 
 def test_files_inside_a_module_are_recognised(game, tmp_path):
-    (game / AREA).write_bytes(_erf({"jc_tailor": b"tailor", "other": b"x"}))
-    ini = "[InstallList]\nf0=modules\\danm13.mod\n[f0]\nFile0=jc_tailor.utc\n[GFFList]\nFile0=m13aa.git\n[m13aa.git]\nAddField0=x\n"
-    assert _presence(game, tmp_path, ini, {"jc_tailor.utc": b"tailor"}) is True
-    assert _presence(game, tmp_path, ini, {"jc_tailor.utc": b"Tailor"}) is False
+    ini = ("[InstallList]\nf0=modules\\danm13.mod\n[f0]\nFile0=jc_tailor.utc\nFile1=jc_tail.dlg\n"
+           "[GFFList]\nFile0=m13aa.git\n[m13aa.git]\nAddField0=x\n")
+    files = {"jc_tailor.utc": b"tailor", "jc_tail.dlg": b"hello"}
+    (game / AREA).write_bytes(_erf({"jc_tailor": b"tailor", "jc_tail": b"hello", "other": b"x"}))
+    assert _presence(game, tmp_path, ini, files) is True
+    assert _presence(game, tmp_path, ini, {**files, "jc_tailor.utc": b"Tailor"}) is False
     (game / AREA).write_bytes(_erf({"other": b"x"}))
-    assert _presence(game, tmp_path, ini, {"jc_tailor.utc": b"tailor"}) is False
+    assert _presence(game, tmp_path, ini, files) is False
 
 
 def test_a_mod_without_files_is_recognised_by_its_texts(game, tmp_path):
-    text = "A long description of an item that only this one mod has."
+    texts = [f"A long description of item {i} that only this one mod has." for i in range(2)]
     ini = "[TLKList]\nStrRef0=0\n[2DAList]\nTable0=baseitems.2da\n[baseitems.2da]\nAddRow0=x\n"
-    append = {"append.tlk": _tlk("Robe", text)}
+    append = {"append.tlk": _tlk("Robe", *texts)}
     (game / "dialog.tlk").write_bytes(_tlk("Robe"))
     assert _presence(game, tmp_path, ini, append) is False
-    (game / "dialog.tlk").write_bytes(_tlk("Robe", text))
+    (game / "dialog.tlk").write_bytes(_tlk("Robe", *texts))
     assert _presence(game, tmp_path, ini, append) is True
     assert _presence(game, tmp_path, ini, {"append.tlk": _tlk("Robe")}) is None, "too short to tell"
+
+
+def test_one_shared_file_is_not_enough(game, tmp_path):
+    """Thematic The One and the KOTOR Community Patch, in the KOTOR 1 build."""
+    ini = "[InstallList]\nf0=Override\n[f0]\nFile0=a.utc\n[GFFList]\nFile0=b.git\n[b.git]\nAddField0=x\n"
+    (game / "Override" / "a.utc").write_bytes(b"same")
+    assert _presence(game, tmp_path, ini, {"a.utc": b"same"}) is None
 
 
 def test_what_does_and_does_not_count_as_installed(game, tmp_path):
@@ -492,10 +501,9 @@ def test_what_does_and_does_not_count_as_installed(game, tmp_path):
     assert _presence(game, tmp_path, ini, files) is False, "only copies files, so it can run again"
     changes = ini + "[2DAList]\nTable0=appearance.2da\n[appearance.2da]\nChangeRow0=x\n"
     assert _presence(game, tmp_path, changes, files) is False, "changing a value twice is harmless"
-    assert _presence(game, tmp_path, adds, files, [f"override/{i}.tga" for i in range(3)]) is False
-    for i in range(3, 8):
-        (game / "Override" / f"{i}.tga").unlink()
-    assert _presence(game, tmp_path, adds, files) is False, "most of it is not there"
+    assert _presence(game, tmp_path, adds, files, [f"override/{i}.tga" for i in range(3)]) is None
+    (game / "Override" / "7.tga").unlink()
+    assert _presence(game, tmp_path, adds, files) is False, "one file is not there"
 
 
 def test_a_modded_game_is_pointed_out_when_a_mod_cannot_be_recognised(game, tmp_path, patcher):
@@ -506,3 +514,133 @@ def test_a_modded_game_is_pointed_out_when_a_mod_cannot_be_recognised(game, tmp_
     _, log, asked = _run([plain], game, tmp_path, "")
     assert _area(game) == ["only"] and not asked
     assert "30 mod files this app did not install" in log and "Could not tell" in log
+
+
+# Official builds have mods that come with the same files -------------------------------------------------
+
+TEXT = "A long description that two mods of the same author both come with."
+
+
+@pytest.fixture
+def sharing(game, monkeypatch):
+    """Two mods that add the same file to an area and the same text to the game."""
+    (game / AREA).write_bytes(_erf({"door": b"d"}))
+    (game / "dialog.tlk").write_bytes(_tlk("Robe"))
+    runs = []
+
+    def patch(exe, game_dir, data, index=0, cb=None, **_):
+        n = len(runs)
+        runs.append(data.parent.name)
+        old = {k: (game_dir / AREA).read_bytes()[at[0][0]:at[0][0] + at[0][1]]
+               for k, at in patch_presence._entries(game_dir / AREA).items()}
+        (game_dir / AREA).write_bytes(_erf({**old, "merchant": b"same", f"own{n}": b"o"}))
+        texts = [t.decode() for t in patch_presence._texts(game_dir / "dialog.tlk")]
+        (game_dir / "dialog.tlk").write_bytes(_tlk(*texts, TEXT))
+    monkeypatch.setattr(plmod, "run_holopatcher", patch)
+    monkeypatch.setattr(ps, "run_holopatcher", patch)
+    monkeypatch.setattr(ps, "find_system_holopatcher", lambda: Path("HoloPatcher.exe"))
+    monkeypatch.setattr(ps, "get_execution_config", lambda _: {})
+    return runs
+
+
+def _sharer(tmp_path, name):
+    return _mod(tmp_path, name, build="k1_full", files={
+        "TSLPatcher.exe": "MZ", "tslpatchdata/merchant.utc": "same",
+        "tslpatchdata/append.tlk": _tlk(TEXT),
+        "tslpatchdata/changes.ini": f"; {name}\n[TLKList]\nStrRef0=0\n[InstallList]\nf0=Modules\\danm13.mod\n"
+                                    "[f0]\nFile0=merchant.utc\n[GFFList]\nFile0=danm13.mod\n"
+                                    "[danm13.mod]\nAddField0=x\n"})
+
+
+def test_a_build_finished_in_two_sittings_is_not_asked_about(game, tmp_path, sharing):
+    """What the first mod put in the area and in the texts says nothing about the second."""
+    _run([_sharer(tmp_path, "First")], game, tmp_path)
+    _, _, asked = _run([_sharer(tmp_path, "First"), _sharer(tmp_path, "Second")], game, tmp_path, LEAVE)
+    assert len(sharing) == 2 and not asked
+    inside = {m.name: set(m.inside) for m in mm.load_manifest("KOTOR1").mods}
+    assert "modules/danm13.mod|merchant" in inside["First"]
+    assert "modules/danm13.mod|own1" in inside["Second"]
+    assert any(i.startswith("dialog.tlk|") for i in inside["First"])
+
+
+def test_nor_when_an_older_version_of_the_app_installed_the_first_one(game, tmp_path, sharing):
+    _run([_sharer(tmp_path, "First")], game, tmp_path)
+    m = mm.load_manifest("KOTOR1")
+    m.mods[0].inside, m.mods[0].patches, m.mods[0].options = None, [], None
+    mm.save_manifest(m)
+    _, _, asked = _run([_sharer(tmp_path, "Second")], game, tmp_path, LEAVE)
+    assert len(sharing) == 2 and not asked
+    # The one it did install is still recognised.
+    _, _, asked = _run([_sharer(tmp_path, "First")], game, tmp_path, LEAVE)
+    assert len(sharing) == 2 and len(asked) == 1
+
+
+def test_the_same_mod_put_in_by_hand_is_still_recognised(game, tmp_path, sharing):
+    (game / AREA).write_bytes(_erf({"door": b"d", "merchant": b"same"}))
+    (game / "dialog.tlk").write_bytes(_tlk("Robe", TEXT))
+    _, _, asked = _run([_sharer(tmp_path, "First")], game, tmp_path, LEAVE)
+    assert not sharing and len(asked) == 1
+
+
+@pytest.mark.parametrize("damaged", [b"", b"MOD V1.0", b"MOD V1.0" + b"\xff" * 200, b"RIM V1.0" + b"\xff" * 200,
+                                     b"plain text that is no archive" * 9])
+def test_a_damaged_file_in_the_game_does_not_hold_up_the_install(game, tmp_path, patcher, damaged):
+    (game / "Modules" / "broken.mod").write_bytes(damaged)
+    (game / "dialog.tlk").write_bytes(b"TLK V3.0" + b"\xff" * 100)
+    p, _, asked = _run([_seller(tmp_path)], game, tmp_path, LEAVE)
+    assert p.mods[0].status is ModStatus.DONE and _area(game) == ["only"] and not asked
+
+
+@pytest.mark.parametrize("old", [True, False])
+def test_only_records_of_an_older_version_leave_room_for_doubt(game, tmp_path, patcher, old):
+    """A new version of a mod, or its second part, has a patch the library does not list."""
+    def bare(note):
+        return _mod(tmp_path, "Bare", files={"TSLPatcher.exe": "MZ", "tslpatchdata/changes.ini":
+                    f"; {note}\n[GFFList]\nFile0=danm13.mod\n[danm13.mod]\nAddField0=x\n"})
+    _run([bare("one")], game, tmp_path)
+    if old:
+        m = mm.load_manifest("KOTOR1")
+        m.mods[0].inside, m.mods[0].patches = None, []
+        mm.save_manifest(m)
+    import shutil
+    shutil.rmtree(tmp_path / "dl", ignore_errors=True)
+    _, _, asked = _run([bare("two")], game, tmp_path, LEAVE)
+    assert len(asked) == old and len(_area(game)) == (1 if old else 2)
+
+
+def test_the_edits_have_to_be_there_too(game, tmp_path):
+    """Another mod can come with all the same files, but not with the same edits."""
+    ini = ("[InstallList]\nf0=Override\n[f0]\nFile0=a.utc\nFile1=b.utc\n"
+           "[2DAList]\nTable0=appearance.2da\n[appearance.2da]\nAddRow0=row\n"
+           "[row]\nlabel=My_Tailor\nstrref=32115\nmodel=2DAMEMORY1\n"
+           "[GFFList]\nFile0=area.git\n[area.git]\n!Destination=Modules\\danm13.mod\nAddField0=spot\n"
+           "[spot]\nFieldType=Struct\nAddField0=ref\n[ref]\nFieldType=ResRef\nValue=My_Trigger\n")
+    files = {"a.utc": b"a", "b.utc": b"b"}
+    for name, data in files.items():
+        (game / "Override" / name).write_bytes(data)
+    table = game / "Override" / "appearance.2da"
+    table.write_bytes(b"2DA V2.b my_tailor\0")
+    (game / AREA).write_bytes(_erf({"area": b"GIT ... my_trigger ..."}))
+    assert _presence(game, tmp_path, ini, files) is True
+    (game / AREA).write_bytes(_erf({"area": b"GIT ... ..."}))
+    assert _presence(game, tmp_path, ini, files) is False
+    (game / AREA).write_bytes(_erf({"area": b"GIT ... my_trigger ..."}))
+    table.write_bytes(b"2DA V2.b\0")
+    assert _presence(game, tmp_path, ini, files) is False
+
+
+def test_the_question_can_be_switched_off(game, tmp_path, patcher):
+    _by_hand(game)
+    _, log, asked = _run([_seller(tmp_path)], game, tmp_path, LEAVE, ask_if_installed=False)
+    assert _area(game) == ["only"] and not asked and "twice" not in log
+    # What the app itself patched in is still never added twice.
+    _run([_seller(tmp_path)], game, tmp_path, LEAVE, ask_if_installed=False)
+    assert _area(game) == ["only"]
+
+
+def test_the_switch_is_saved():
+    from backend import server
+    from backend.models import SettingsModel
+    assert server.get_settings()["ask_if_installed"] is True
+    server.set_settings(SettingsModel(**{**server.get_settings(), "ask_if_installed": False}))
+    assert server.get_settings()["ask_if_installed"] is False
