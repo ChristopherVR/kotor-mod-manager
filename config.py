@@ -1,6 +1,8 @@
 import copy
+import functools
 import json
 import os
+import threading
 import uuid
 from pathlib import Path
 
@@ -56,6 +58,21 @@ DEADLYSTREAM_LOGIN = "https://deadlystream.com/login/"
 DEADLYSTREAM_DOWNLOAD = "https://deadlystream.com/files/file/{file_id}/?do=download&csrfKey={csrf_key}"
 
 
+# Downloads, the installer and the window all use the settings at the same time,
+# and reading them can also write them (first start, older settings file). Without
+# taking turns, one save trips over the other, and a read that meets a file being
+# swapped would take it for damaged and start over with empty settings.
+_LOCK = threading.RLock()
+
+
+def _one_at_a_time(fn):
+    @functools.wraps(fn)
+    def inner(*args, **kwargs):
+        with _LOCK:
+            return fn(*args, **kwargs)
+    return inner
+
+
 def _reset_to_defaults() -> dict:
     """Start over from the built-in defaults and persist them. Deep copied so
     that editing the returned settings cannot reach back into DEFAULTS and
@@ -74,6 +91,7 @@ def _quarantine_bad_config() -> None:
         pass
 
 
+@_one_at_a_time
 def load() -> dict:
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     if not CONFIG_FILE.exists():
@@ -99,6 +117,7 @@ def load() -> dict:
     return merged
 
 
+@_one_at_a_time
 def save(cfg: dict) -> None:
     """Write settings atomically: a temp file in the same folder is filled in
     completely, then swapped over config.json. A crash mid-save leaves the

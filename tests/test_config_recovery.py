@@ -5,6 +5,7 @@ settings action used to fail silently. Loading now falls back to defaults, and
 saving is atomic so the file never gets truncated in the first place.
 """
 import json
+from concurrent.futures import ThreadPoolExecutor
 
 import config
 
@@ -149,3 +150,21 @@ def test_failed_save_keeps_the_previous_settings(tmp_path, monkeypatch):
     assert cfg.load()["language"] == "de"
     assert not (tmp_path / "config.json.corrupt").exists()
     assert not (tmp_path / "config.json.tmp").exists()
+
+
+def test_reading_settings_from_many_threads_on_first_start(tmp_path, monkeypatch):
+    """Every download asks for the settings at once, and the first one writes them."""
+    import os
+    import time
+    cfg = _fresh_config(tmp_path, monkeypatch)
+    real = os.replace
+
+    def slow(src, dst):
+        time.sleep(0.005)       # long enough for another save to get in between
+        real(src, dst)
+    monkeypatch.setattr(os, "replace", slow)
+    for _ in range(5):
+        cfg.CONFIG_FILE.unlink(missing_ok=True)
+        with ThreadPoolExecutor(16) as pool:
+            assert all(c["language"] == "en" for c in pool.map(lambda _: cfg.load(), range(32)))
+    assert not list(cfg.CONFIG_FILE.parent.glob("*.corrupt"))
