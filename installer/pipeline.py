@@ -32,7 +32,7 @@ from installer.extractor import ExtractionError, extract
 from installer.download_paths import adopt_old_folder, download_folder_name
 from installer.installer import InstallError, install
 from installer import (build_overrides, cleanlist, mod_matching, patch_guard, patch_options,
-                       texture_dedupe)
+                       patch_presence, texture_dedupe)
 from installer.pathcase import CaseResolver, resolve_ci, rglob_ci
 from installer.patcher_strategy import run_tslpatcher_cascade
 from installer.runner import PatcherCancelled, PatcherError, run_holopatcher
@@ -123,6 +123,11 @@ def _check_space(folder: Path, need: int, name: str) -> None:
             f"Not enough free space on {folder.anchor or folder} for {name}: it needs about "
             f"{(need + _SPACE_MARGIN) / 1024 ** 3:.1f} GB and {free / 1024 ** 3:.1f} GB is free. "
             f"Free up some space, then press Install again.")
+
+
+# This many Override files the app knows nothing of: mods were installed another way.
+# The game itself comes with few or none.
+_MODDED_BY_HAND = 25
 
 
 def _library_ref(mod: BuildMod) -> str:
@@ -324,6 +329,12 @@ class Pipeline:
         # of them that were already there when this run began.
         self._applied: set[str] = set()
         self._applied_before: set[str] = set()
+        # Patches the app knows it has to run again, so there is nothing to ask.
+        self._applied_lost: set[str] = set()
+        # The game when this run began, to spot patches the app has no record of.
+        self._game_before: "Optional[patch_presence.GameBefore]" = None
+        self._leave_all_present = False
+        self._foreign_files = False
         # When True, never fall back to a manual GUI click (fully unattended).
         self._auto_unattended = auto_unattended
         # Mod-manager recording. game_key is the manifest scope (profile id or
@@ -471,6 +482,7 @@ class Pipeline:
     def _run_mods(self) -> None:
         self._capture_baseline_once()
         self._load_applied()
+        self._look_at_game()
         self._apply_layer_order()
         pending = [pm for pm in self._mods if pm.status not in (ModStatus.DONE, ModStatus.SKIPPED)]
         self._resolve_skip_constraints()
@@ -2324,12 +2336,17 @@ class Pipeline:
             key = patch_guard.fingerprint(ini) or f"{data}#{i}"
             steps.append((i, option, ini, key))
         self._check_applied({key for *_, key in steps})
+        present = self._already_there(pm, steps)
 
         guards: list[patch_guard.PatchGuard] = []
         done: list[dict] = []
         try:
             for i, option, ini, key in steps:
                 name = option.name if option else "This patch"
+                if key in present:
+                    self._log(f"    {name}: looks like it is in your game already. Left as it is.",
+                              "warning")
+                    continue
                 if key in self._applied:
                     self._log(f"    {name}: already in your game. Left as it is, because running "
                               f"it again would add everything twice.", "muted")
@@ -2413,17 +2430,81 @@ class Pipeline:
             still = mod_manager.applied_patches(self._game_key, self._game_path, earlier)
             self._applied -= earlier - still
             self._applied_before -= earlier - still
+            self._applied_lost |= earlier - still
+
+    def _already_there(self, pm: PipelineMod, steps: list) -> set:
+        """
+        The patches to leave alone because they seem to be in the game already,
+        put there by hand, by another tool or by an older version of this app.
+        """
+        before = self._game_before
+        if before is None:
+            return set()
+        ref = str(_library_ref(pm.build_mod))
+        others = {f.rel_path.lower() for m in self._library()
+                  if m.enabled and str(m.source_ref) != ref
+                  for f in (*m.deployed_files, *m.baked_files)}
+        found, names = set(), []
+        for _i, option, ini, key in steps:
+            if key in self._applied or key in self._applied_lost:
+                continue
+            try:
+                there = patch_presence.looks_installed(ini, before, others)
+            except Exception as e:      # a file it cannot read must not stop the install
+                self._log(f"    (could not check whether this is in your game: {e})", "muted")
+                continue
+            if there:
+                found.add(key)
+                names.append(option.name if option else pm.build_mod.name)
+            elif there is None and self._foreign_files:
+                self._log("    Could not tell whether this mod is in your game already. If you "
+                          "installed it yourself before, this adds its changes a second time.", "warning")
+        if not found or self._leave_all_present:
+            return found
+        leave, again, leave_all = ("Leave it as it is", "Install it anyway",
+                                   "Leave this and any others like it as they are")
+        what = f" ({', '.join(names)})" if len(steps) > 1 else ""
+        self._set_status(pm, ModStatus.READY, "Waiting for your answer")
+        answer = self.confirm(
+            f"{pm.build_mod.name}: already in your game?",
+            f"This mod{what} looks like it is in your game already, but not in a way this app has "
+            f"a record of. You may have installed it yourself, or with an older version of this "
+            f"app.\n\nInstalling it again could add everything twice, such as two of the same "
+            f"character. If you close this, it is left as it is.",
+            [leave, again, leave_all])
+        self._set_status(pm, ModStatus.INSTALLING)
+        self._leave_all_present = answer == leave_all
+        return set() if answer == again else found
+
+    def _look_at_game(self) -> None:
+        """Remember what is in the game before this run changes anything."""
+        self._game_before, self._foreign_files = None, False
+        try:
+            self._game_before = before = patch_presence.GameBefore(self._game_path)
+            known = {f.rel_path.lower() for m in self._library()
+                     for f in (*m.deployed_files, *m.baked_files)}
+            strangers = sum(rel.startswith("override/") and rel not in known for rel in before.loose)
+            self._foreign_files = strangers >= _MODDED_BY_HAND
+            if self._foreign_files:
+                self._log(f"  Your game has {strangers} mod files this app did not install. A mod "
+                          f"that seems to be in there already is not added twice without asking. "
+                          f"A few mods cannot be recognised, so leave out those you know you "
+                          f"installed yourself.", "warning")
+        except Exception as e:      # without this, patches run as they always did
+            self._log(f"  (could not check which mods are in the game: {e})", "muted")
 
     def _load_applied(self) -> None:
         """What earlier runs patched into the game. Read before anything changes:
         only then does a file that differs mean the game itself was replaced."""
-        self._applied, self._applied_before = set(), set()
+        self._applied, self._applied_before, self._applied_lost = set(), set(), set()
         if not self._record_to_library:
             return
         try:
             from installer import mod_manager
             self._applied_before = mod_manager.applied_patches(self._game_key, self._game_path)
             self._applied = set(self._applied_before)
+            self._applied_lost = {p["id"] for m in self._library() if m.enabled
+                                  for p in m.patches} - self._applied
             mod_manager.forget_patches(self._game_key, self._applied)
         except Exception as e:      # without this, patches run as they always did
             self._log(f"  (could not check which patches are in the game: {e})", "muted")

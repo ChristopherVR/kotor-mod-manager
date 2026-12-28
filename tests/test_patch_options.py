@@ -4,6 +4,7 @@ Which options of a patcher mod are run, and that no patch is ever run twice.
 The patcher here is a stand-in that does what makes the real one dangerous to run
 again: it ADDS a line to a file the whole game shares.
 """
+import struct
 import threading
 import zipfile
 from pathlib import Path
@@ -15,6 +16,7 @@ from installer import patch_options, patcher_strategy as ps, pipeline as plmod
 from installer.build_directives import Directives, match_option_index, parse_directives
 from installer.detector import _parse_namespaces
 from installer.patch_guard import PatchGuard
+from installer.patch_presence import GameBefore, looks_installed
 from installer.pipeline import ModStatus, Pipeline
 from installer.runner import PatcherCancelled, PatcherError
 from scraper.build_scraper import BuildMod
@@ -353,3 +355,154 @@ def test_a_file_that_cannot_be_put_back_is_admitted(game):
     guard = PatchGuard(game, None)
     (game / AREA).write_text("something else")
     assert not guard.undo()
+
+
+# In the game, but not through this app --------------------------------------------------------------
+
+LEAVE, AGAIN = "Leave it as it is", "Install it anyway"
+
+
+def _erf(members):
+    """A module archive holding these files."""
+    names, data = list(members), list(members.values())
+    keys = 160
+    sizes = keys + 24 * len(names)
+    at = sizes + 8 * len(names)
+    head = struct.pack("<4s4sIIIIII", b"MOD ", b"V1.0", 0, 0, len(names), 160, keys, sizes)
+    out = head.ljust(160, b"\0")
+    out += b"".join(n.encode().ljust(16, b"\0") + struct.pack("<IHH", i, 2027, 0)
+                    for i, n in enumerate(names))
+    for d in data:
+        out += struct.pack("<II", at, len(d))
+        at += len(d)
+    return out + b"".join(data)
+
+
+def _tlk(*texts):
+    out, at = struct.pack("<4s4sIII", b"TLK ", b"V3.0", 0, len(texts), 20 + 40 * len(texts)), 0
+    for t in texts:
+        out += struct.pack("<I16sIIIIf", 7, b"", 0, 0, at, len(t), 0.0)
+        at += len(t)
+    return out + "".join(texts).encode()
+
+
+def _seller(tmp_path, name="Seller", files=("seller.utc", "seller.dlg", "seller.tga"), **kw):
+    return _mod(tmp_path, name, files={
+        "TSLPatcher.exe": "MZ",
+        "tslpatchdata/changes.ini": f"; {name}\n[InstallList]\nfolder0=Override\n[folder0]\n" + "".join(
+            f"File{i}={f}\n" for i, f in enumerate(files)) + "[GFFList]\nFile0=danm13.mod\n[danm13.mod]\nAddField0=x\n",
+        **{f"tslpatchdata/{f}": f"{name if 'shared' not in f else ''} {f}" for f in files}}, **kw)
+
+
+def _by_hand(game, name="Seller", files=("seller.utc", "seller.dlg", "seller.tga")):
+    for f in files:
+        (game / "Override" / f).write_text(f"{name} {f}")
+
+
+@pytest.mark.parametrize("answer,runs", [(LEAVE, 0), ("", 0), (None, 0), (AGAIN, 1)])
+def test_a_mod_installed_by_hand_is_not_added_twice_without_asking(game, tmp_path, patcher, answer, runs):
+    _by_hand(game)
+    p, log, asked = _run([_seller(tmp_path)], game, tmp_path, answer)
+    assert p.mods[0].status is ModStatus.DONE, p.mods[0].error
+    assert len(_area(game)) == runs and len(asked) == (answer is not None)
+    assert ("looks like it is in your game already" in log) is (not runs)
+
+
+def test_a_new_mod_is_installed_without_a_question(game, tmp_path, patcher):
+    _, log, asked = _run([_seller(tmp_path)], game, tmp_path, LEAVE)
+    assert _area(game) == ["only"] and not asked and "twice" not in log
+
+
+def test_one_answer_can_cover_every_mod_like_it(game, tmp_path, patcher):
+    for n in ("One", "Two", "Three"):
+        _by_hand(game, n, (f"{n}.utc",))
+    mods = [_seller(tmp_path, n, (f"{n}.utc",)) for n in ("One", "Two", "Three")]
+    _, _, asked = _run(mods, game, tmp_path, lambda t, o: o[2])
+    assert not _area(game) and len(asked) == 1
+
+
+def test_a_mod_from_an_older_version_of_the_app_is_recognised(game, tmp_path, patcher):
+    """Its library entry says nothing about patches."""
+    _run([_seller(tmp_path)], game, tmp_path)
+    _by_hand(game)
+    m = mm.load_manifest("KOTOR1")
+    m.mods[0].patches, m.mods[0].options = [], None
+    mm.save_manifest(m)
+    _, _, asked = _run([_seller(tmp_path)], game, tmp_path, LEAVE)
+    assert _area(game) == ["only"] and len(asked) == 1
+
+
+def test_files_another_mod_of_the_run_brought_are_no_evidence(game, tmp_path, patcher):
+    shared = ("shared.utc", "shared.dlg")
+    first = _mod(tmp_path, "Shared", files={f"Override/{f}": f" {f}" for f in shared})
+    second = _seller(tmp_path, files=shared)
+    _, _, asked = _run([first, second], game, tmp_path, LEAVE)
+    assert _area(game) == ["only"] and not asked
+    # Nor in a later run, when the library knows whose they are.
+    third = _seller(tmp_path, "Third", shared)
+    _, _, asked = _run([third], game, tmp_path, LEAVE)
+    assert _area(game) == ["only"] * 2 and not asked
+
+
+def test_a_patch_the_app_knows_is_gone_is_run_again_without_asking(game, tmp_path, patcher):
+    seller = _seller(tmp_path)
+    whole = _mod(tmp_path, "Whole Area", files={"Modules/danm13.mod": "new area\n"})
+    _run([seller], game, tmp_path)
+    _by_hand(game)
+    _, _, asked = _run([whole, seller], game, tmp_path, LEAVE)
+    assert _area(game) == ["only"] and not asked
+
+
+def _presence(game, tmp_path, ini, files, others=()):
+    data = tmp_path / "patch"
+    data.mkdir(exist_ok=True)
+    for name, content in files.items():
+        (data / name).write_bytes(content)
+    (data / "changes.ini").write_text(ini)
+    return looks_installed(data / "changes.ini", GameBefore(game), set(others))
+
+
+def test_files_inside_a_module_are_recognised(game, tmp_path):
+    (game / AREA).write_bytes(_erf({"jc_tailor": b"tailor", "other": b"x"}))
+    ini = "[InstallList]\nf0=modules\\danm13.mod\n[f0]\nFile0=jc_tailor.utc\n[GFFList]\nFile0=m13aa.git\n[m13aa.git]\nAddField0=x\n"
+    assert _presence(game, tmp_path, ini, {"jc_tailor.utc": b"tailor"}) is True
+    assert _presence(game, tmp_path, ini, {"jc_tailor.utc": b"Tailor"}) is False
+    (game / AREA).write_bytes(_erf({"other": b"x"}))
+    assert _presence(game, tmp_path, ini, {"jc_tailor.utc": b"tailor"}) is False
+
+
+def test_a_mod_without_files_is_recognised_by_its_texts(game, tmp_path):
+    text = "A long description of an item that only this one mod has."
+    ini = "[TLKList]\nStrRef0=0\n[2DAList]\nTable0=baseitems.2da\n[baseitems.2da]\nAddRow0=x\n"
+    append = {"append.tlk": _tlk("Robe", text)}
+    (game / "dialog.tlk").write_bytes(_tlk("Robe"))
+    assert _presence(game, tmp_path, ini, append) is False
+    (game / "dialog.tlk").write_bytes(_tlk("Robe", text))
+    assert _presence(game, tmp_path, ini, append) is True
+    assert _presence(game, tmp_path, ini, {"append.tlk": _tlk("Robe")}) is None, "too short to tell"
+
+
+def test_what_does_and_does_not_count_as_installed(game, tmp_path):
+    ini = "[InstallList]\nf0=Override\n[f0]\n" + "".join(f"File{i}={i}.tga\n" for i in range(8))
+    adds = ini + "[2DAList]\nTable0=appearance.2da\n[appearance.2da]\nCopyRow0=x\n"
+    files = {f"{i}.tga": b"mine" for i in range(8)}
+    for i in range(8):
+        (game / "Override" / f"{i}.tga").write_bytes(b"mine" if i < 3 else b"a texture pack")
+    assert _presence(game, tmp_path, adds, files) is True, "the rest was replaced since"
+    assert _presence(game, tmp_path, ini, files) is False, "only copies files, so it can run again"
+    changes = ini + "[2DAList]\nTable0=appearance.2da\n[appearance.2da]\nChangeRow0=x\n"
+    assert _presence(game, tmp_path, changes, files) is False, "changing a value twice is harmless"
+    assert _presence(game, tmp_path, adds, files, [f"override/{i}.tga" for i in range(3)]) is False
+    for i in range(3, 8):
+        (game / "Override" / f"{i}.tga").unlink()
+    assert _presence(game, tmp_path, adds, files) is False, "most of it is not there"
+
+
+def test_a_modded_game_is_pointed_out_when_a_mod_cannot_be_recognised(game, tmp_path, patcher):
+    plain = _mod(tmp_path, "Plain", files={"TSLPatcher.exe": "MZ", "tslpatchdata/changes.ini":
+                                           "[GFFList]\nFile0=danm13.mod\n[danm13.mod]\nAddField0=x\n"})
+    for i in range(30):
+        (game / "Override" / f"old{i}.tga").write_text("x")
+    _, log, asked = _run([plain], game, tmp_path, "")
+    assert _area(game) == ["only"] and not asked
+    assert "30 mod files this app did not install" in log and "Could not tell" in log
