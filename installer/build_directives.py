@@ -110,6 +110,8 @@ _PREF_STOPWORDS = {
     "contents", "resolution", "installer", "patcher", "tslpatcher", "holopatcher",
     "compatches", "against", "using", "from the", "files from the", "non-english",
     "a non-english mod", "the same", "your preference", "preference",
+    # Any add-on is called this; which one is meant depends on the other mods.
+    "compatibility",
 }
 
 
@@ -118,6 +120,9 @@ class Directives:
     # Ordered keywords for choosing a TSLPatcher/HoloPatcher namespace. The
     # installer tries each against the mod's real option names; first hit wins.
     namespace_preferences: list[str] = field(default_factory=list)
+    # The guide leaves the choice of option to the player ("which robe style you
+    # would like to use"). Any recommendation it makes is shown with the question.
+    player_choice: bool = False
     # Whether the mod offers a community-patch-compatible option we should take.
     prefer_compatible: bool = False
     # Download record name substrings to keep; empty means "take all".
@@ -208,7 +213,7 @@ class Directives:
 
     def is_empty(self) -> bool:
         return not any([
-            self.namespace_preferences, self.prefer_compatible,
+            self.namespace_preferences, self.prefer_compatible, self.player_choice,
             self.download_only, self.download_ignore,
             self.file_only, self.file_except, self.also_copy, self.options_without,
             self.patch_first, self.requires_patch, self.multi_run,
@@ -224,7 +229,9 @@ class Directives:
     def summary(self) -> str:
         """A short, player-readable note about the special handling applied."""
         bits: list[str] = []
-        if self.prefer_compatible:
+        if self.player_choice:
+            bits.append("asks which option you want")
+        elif self.prefer_compatible:
             bits.append("picks the community-patch-compatible option")
         elif self.namespace_preferences:
             bits.append(f"picks the '{self.namespace_preferences[0]}' option")
@@ -260,6 +267,31 @@ def _dedupe(seq: list[str]) -> list[str]:
 
 def _split_sentences(text: str) -> list[str]:
     return [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if s.strip()]
+
+
+_PLAYER_CHOICE_RE = re.compile(
+    r"(?<!if )\byou(?:'d| would) like to use\b|\b(?:is|to|;|,) your (?:own )?(?:choice|preference)\b"
+    r"|\bentirely up to you\b|\byour (?:desired|preferred) (?:install|option|version)\b", re.I)
+_OPTION_NUMBER_RE = re.compile(
+    r"\b(?:recommend(?:ed|ation)?|select|choose|use|install|pick)\b[^.;]{0,40}?"
+    r"\boptions?\s+(\d{1,2}|[A-H])\b(\s*(?:,|/|&|or\b|and\b)\s*(?:\d{1,2}|[A-H])\b)?", re.I)
+
+
+def _parse_option_choice(text: str, dirs: Directives) -> None:
+    """"I recommend option 2", and choices the guide leaves to the player."""
+    text = re.sub(r"\([^)]*\)", " ", text.replace("\u2019", "'"))
+    if _PLAYER_CHOICE_RE.search(text):
+        dirs.player_choice = True
+    for sent in _split_sentences(text):
+        # "If using options 2 or 3 of <another mod>" is not about this mod.
+        if re.search(r"\b(?:if|unless|not|don't|never|avoid|ignore)\b", sent, re.I):
+            continue
+        m = _OPTION_NUMBER_RE.search(sent)
+        if m:
+            dirs.namespace_preferences.append(f"option {m.group(1)}")
+            if m.group(2):          # "option 2 or 3": either will do
+                dirs.player_choice = True
+    dirs.namespace_preferences = _dedupe(dirs.namespace_preferences)
 
 
 def _parse_namespace(text: str, dirs: Directives) -> None:
@@ -731,12 +763,17 @@ def match_option_index(option_names: list[str], dirs: "Directives",
         # mis-select a namespace; only act on a specific option token.
         if len(p) < 4 or p in _PREF_STOPWORDS:
             continue
+        numbered = re.fullmatch(r"option (\d{1,2}|[a-h])", plain(p))
         for i, n in enumerate(low):
-            if p in n:
+            if p in n and not numbered:     # "option 2" is not "option 20"
                 return i
         for i, n in enumerate(spaced):
             if re.search(rf"(?<!\w){re.escape(plain(p))}(?!\w)", n):
                 return i
+        # The guide counts, but the mod does not number its options itself.
+        if (numbered and numbered[1].isdigit() and 1 <= int(numbered[1]) <= len(spaced)
+                and not any(re.search(r"\boption \w{1,2}\b", n) for n in spaced)):
+            return int(numbered[1]) - 1
 
     if legacy_hint:
         h = legacy_hint.replace("_", " ").lower().strip()
@@ -843,6 +880,7 @@ def parse_directives(instructions: str, warnings: str = "",
         ". ", text, flags=re.I,
     )
     _parse_namespace(text, dirs)
+    _parse_option_choice(text, dirs)
     _parse_download_choice(text, dirs)
     _parse_download_variant(text, dirs)
     _parse_file_selection(text, dirs)

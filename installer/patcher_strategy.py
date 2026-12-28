@@ -35,7 +35,8 @@ from installer.config_loader import (
 from installer.runner import (PatcherCancelled, PatcherError, run_holopatcher,
                               run_tslpatcher)
 from installer import ui_automation
-from installer.detector import find_tslpatchdata
+from installer.detector import (_parse_namespaces, find_tslpatchdata, ini_section,
+                                namespace_keys)
 
 ProgressCallback = Callable[[str], None]
 
@@ -79,29 +80,7 @@ def _parse_namespace_options(tslpatchdata: Path) -> list[tuple[str, str]]:
     Return [(key, name), ...] from namespaces.ini, in declared order.
     Empty list means a single default install (changes.ini).
     """
-    ns_ini = tslpatchdata / "namespaces.ini"
-    if not ns_ini.exists():
-        return []
-    try:
-        text = ns_ini.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return []
-
-    ns_section = re.search(r"\[Namespaces\](.*?)(?=\n\[|\Z)", text, re.S | re.I)
-    if not ns_section:
-        return []
-    keys = re.findall(r"^\s*Namespace\d+\s*=\s*(\S+)", ns_section.group(1), re.M | re.I)
-
-    options: list[tuple[str, str]] = []
-    for key in keys:
-        section = re.search(rf"\[{re.escape(key)}\](.*?)(?=\n\[|\Z)", text, re.S)
-        name = key
-        if section:
-            nm = re.search(r"^\s*Name\s*=\s*(.+)$", section.group(1), re.M | re.I)
-            if nm:
-                name = nm.group(1).strip()
-        options.append((key, name))
-    return options
+    return [(ns.key, ns.name) for ns in _parse_namespaces(tslpatchdata / "namespaces.ini")]
 
 
 def _normalize_namespaces_ini(tslpatchdata: Path,
@@ -124,19 +103,10 @@ def _normalize_namespaces_ini(tslpatchdata: Path,
     except OSError:
         return
 
-    ns_section = re.search(r"\[Namespaces\](.*?)(?=\n\[|\Z)", text, re.S | re.I)
-    if not ns_section:
-        return
-    keys = re.findall(r"^\s*Namespace\d+\s*=\s*(\S+)", ns_section.group(1), re.M | re.I)
-
     _DEFAULTS = {"IniName": "changes.ini", "InfoName": "info.rtf"}
     changed = False
-    for key in keys:
-        # Section body runs to the next section header LINE (a '[' may also
-        # appear inside Description text, so match headers at line start only).
-        section = re.search(
-            rf"^(\[{re.escape(key)}\][^\n]*\n)(.*?)(?=^\[|\Z)",
-            text, re.M | re.S)
+    for key in namespace_keys(text):
+        section = ini_section(text, key)
         if not section:
             continue
         missing = [
@@ -267,6 +237,11 @@ _STRATEGY_ORDER_DEFAULT = [
 ]
 
 
+# Ways of running a patcher that press its Install button without picking an
+# option first, so they can only ever install the first one.
+_FIRST_OPTION_ONLY = {"win32_automation", "pywinauto_automation"}
+
+
 def run_tslpatcher_cascade(
     mod_root: Path,
     exe: Optional[Path],
@@ -278,9 +253,13 @@ def run_tslpatcher_cascade(
     allow_manual: bool = True,
     stop_event=None,
     option_key: str = "",
+    guard=None,
 ) -> StrategyResult:
     """
     Execute a TSLPatcher mod using the configured strategy cascade.
+
+    A patch adds to the game's files, so a way that failed half way is undone
+    before the next one is tried. If it cannot be undone, no other is.
 
     mod_root:   extracted mod directory
     exe:        the mod's own TSLPatcher.exe (may be None for shim-only installs)
@@ -290,17 +269,39 @@ def run_tslpatcher_cascade(
     on_waiting: called if we fall back to gui_manual (UI shows a banner)
     allow_manual: if False, never fall back to the GUI (fully unattended runs)
     stop_event: when set, ends the patcher and raises PatcherCancelled
-    option_key: the exact option the player picked, over any hint
+    option_key: the exact option to run, over any hint
+    guard: a PatchGuard made before this call, to undo a failed attempt with
 
     Returns the StrategyResult of the first strategy that succeeds.
     Raises PatcherError if every strategy fails.
     """
     order = get_execution_config("tslpatcher").get("strategies", _STRATEGY_ORDER_DEFAULT)
 
+    options = _parse_namespace_options(data) if (data := _find_tslpatchdata(mod_root, exe)) else []
+    option = next((o for o in options[1:] if o[0] == option_key), None)
+    expects_error = getattr(directives, "tolerate_patcher_errors", False)
+
+    def failed(strategy: str, why: str, error: Exception) -> None:
+        errors.append(f"{strategy}: {error}")
+        _log(f"  ✗ {strategy} {why}: {error}", cb)
+        if guard is None or not guard.changed():
+            return
+        if expects_error:       # it did its work, and the error is a known one
+            raise PatcherError(str(error))
+        if not guard.undo():
+            raise PatcherError(f"{error}\nThe patcher stopped half way, and what it had "
+                               f"already changed could not all be put back.")
+        _log("    Undid what it had changed so far.", cb)
+
     errors: list[str] = []
     for strategy in order:
         if strategy == "gui_manual" and not allow_manual:
             continue
+        if option and strategy in _FIRST_OPTION_ONLY:
+            errors.append(f"{strategy}: cannot pick the option '{option[1]}'")
+            continue
+        if option and strategy == "gui_manual":
+            _log(f"  In the patcher window, first pick '{option[1]}' from the list.", cb)
         if stop_event and stop_event.is_set():
             raise PatcherCancelled("Installation cancelled.")
         try:
@@ -319,14 +320,11 @@ def run_tslpatcher_cascade(
         except PatcherCancelled:
             raise
         except ui_automation.AutomationError as e:
-            errors.append(f"{strategy}: {e}")
-            _log(f"  ✗ {strategy} failed: {e}", cb)
+            failed(strategy, "failed", e)
         except PatcherError as e:
-            errors.append(f"{strategy}: {e}")
-            _log(f"  ✗ {strategy} unavailable: {e}", cb)
+            failed(strategy, "did not work", e)
         except Exception as e:
-            errors.append(f"{strategy}: {e}")
-            _log(f"  ✗ {strategy} error: {e}", cb)
+            failed(strategy, "error", e)
 
     raise PatcherError(
         "All TSLPatcher strategies failed:\n  " + "\n  ".join(errors)

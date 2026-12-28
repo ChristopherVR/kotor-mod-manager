@@ -1,0 +1,355 @@
+"""
+Which options of a patcher mod are run, and that no patch is ever run twice.
+
+The patcher here is a stand-in that does what makes the real one dangerous to run
+again: it ADDS a line to a file the whole game shares.
+"""
+import threading
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from installer import mod_manager as mm
+from installer import patch_options, patcher_strategy as ps, pipeline as plmod
+from installer.build_directives import Directives, match_option_index, parse_directives
+from installer.detector import _parse_namespaces
+from installer.patch_guard import PatchGuard
+from installer.pipeline import ModStatus, Pipeline
+from installer.runner import PatcherCancelled, PatcherError
+from scraper.build_scraper import BuildMod
+
+AREA = "Modules/danm13.mod"
+
+ROBES = [("k_bbb", "100% Brown"), ("k_bbb_ng", "100% Brown (No Gloves)"),
+         ("k_brb", "Brown-Red-Blue"), ("k_brb-a", "Brown-Red-Blue Alternative")]
+ROBES_GUIDE = ("Installation Instructions When installing, use the screenshots provided to determine "
+               "which robe style you would like to use. Aesthetically, I strongly recommend the "
+               "Brown-Red-Blue Alternative.")
+TAILOR = [("basic", "JC's Jedi Tailor for K1 - Basic Installation"),
+          ("comp_100brown", "100% Brown Compatibility Patch",
+           "This is a compatibility patch for the 100% Brown option of my Cloaked Jedi Robes mod.")]
+TAILOR_GUIDE = ("Installation Instructions If you use Cloaked Jedi Robes's 100% Brown option, make "
+                "sure to install the 100% Brown compatibility patch after the main mod installation "
+                "(re-run the executable).")
+SLAVES = [("Massage Removal", "No Flirting with Davik's Slaves"),
+          ("Massage DS Points", "Dark Side Points for Massage Request")]
+
+
+@pytest.fixture
+def game(tmp_path):
+    root = tmp_path / "game"
+    (root / "Override").mkdir(parents=True)
+    (root / "Modules").mkdir()
+    (root / AREA).write_text("area\n")
+    (root / "dialog.tlk").write_text("talk")
+    return root
+
+
+@pytest.fixture
+def patcher(monkeypatch):
+    """Adds "<option>" to the area. `fail` holds options that then report an error."""
+    class Fake:
+        runs, fail, stop = [], set(), set()
+
+        def __call__(self, exe, game_dir, data, index=0, cb=None, **_):
+            options = _parse_namespaces(data / "namespaces.ini")
+            name = options[index].name if options else "only"
+            self.runs.append(name)
+            with open(game_dir / AREA, "a") as f:
+                f.write(name + "\n")
+            (game_dir / "Override" / "new.2da").write_text(name)
+            if name in self.stop:
+                raise PatcherCancelled("Installation cancelled.")
+            if name in self.fail:
+                raise PatcherError("[Error] it broke")
+    fake = Fake()
+    fake.runs, fake.fail, fake.stop = [], set(), set()
+    monkeypatch.setattr(plmod, "run_holopatcher", fake)
+    monkeypatch.setattr(ps, "run_holopatcher", fake)
+    monkeypatch.setattr(ps, "find_system_holopatcher", lambda: Path("HoloPatcher.exe"))
+    monkeypatch.setattr(ps, "get_execution_config", lambda _: {})
+    return fake
+
+
+def _mod(tmp_path, name, options=(), guide="", build="k1_full", file_id="", exe="TSLPatcher.exe",
+         files=None):
+    path = tmp_path / "in" / f"{name}.zip"
+    path.parent.mkdir(exist_ok=True)
+    with zipfile.ZipFile(path, "w") as z:
+        for rel, data in (files or {}).items():
+            z.writestr(rel, data)
+        if not files:
+            z.writestr(exe, "MZ")
+            z.writestr("tslpatchdata/changes.ini", f"; {name}\nFile0=danm13.mod\nFile1=new.2da")
+        if options:
+            z.writestr("tslpatchdata/namespaces.ini", "[Namespaces]\n" + "".join(
+                f"Namespace{i}={o[0]}\n" for i, o in enumerate(options, 1)) + "".join(
+                f"\n[{o[0]}]\nIniName={o[0]}.ini\nName={o[1]}\nDescription={(*o, '')[2]}\n"
+                for o in options))
+            for o in options:
+                z.writestr(f"tslpatchdata/{o[0]}.ini", f"; {name} {o[0]}\nFile0=danm13.mod\nFile1=new.2da")
+    return BuildMod(install_order=1, file_id=file_id or f"local:{name.lower().replace(' ', '-')}",
+                    slug=name.lower().replace(" ", "-"), name=name, url=str(path), game="KOTOR1",
+                    section="", category="", note="", option_hint="", install_method_hint="",
+                    build_key=build, instructions=guide, source_host="local")
+
+
+def _run(mods, game, tmp_path, answer=None):
+    log, asked, holder = [], [], {}
+
+    def on_confirm(rid, title, body, options):
+        asked.append((title, options))
+        reply = answer(title, options) if callable(answer) else answer
+        threading.Timer(0.01, lambda: holder["p"].answer_confirm(rid, reply)).start()
+    p = holder["p"] = Pipeline(mods, game, tmp_path / "dl", None, game_key="KOTOR1",
+                               auto_unattended=True, on_log=lambda m, t="": log.append(m),
+                               on_confirm=on_confirm if answer is not None else None)
+    p._run()
+    return p, "\n".join(log), asked
+
+
+def _area(game):
+    return (game / AREA).read_text().splitlines()[1:]
+
+
+def _tailor(tmp_path, **kw):
+    return _mod(tmp_path, "JC's Jedi Tailor", TAILOR, TAILOR_GUIDE, **kw)
+
+
+def _robes(tmp_path, **kw):
+    return _mod(tmp_path, "Cloaked Jedi Robes", ROBES, ROBES_GUIDE, **kw)
+
+
+# Two of the same tailor (#157) ---------------------------------------------------------
+
+@pytest.mark.parametrize("exe", ["TSLPatcher.exe", "HoloPatcher.exe"])
+@pytest.mark.parametrize("build", ["k1_full", ""])
+def test_a_re_run_for_an_option_that_does_not_apply_never_repeats_the_main_one(
+        game, tmp_path, patcher, build, exe):
+    p, log, asked = _run([_tailor(tmp_path, build=build, exe=exe)], game, tmp_path, "")
+    assert p.mods[0].status is ModStatus.DONE, p.mods[0].error
+    assert _area(game) == [TAILOR[0][1]] and not asked
+
+
+def test_a_named_option_the_mod_lacks_is_left_out_and_reported(game, tmp_path, patcher):
+    guide = "Install the main mod, then re-run the patcher and select the K1CP compatibility install option."
+    _, log, _ = _run([_mod(tmp_path, "Voices", [("a", "Main"), ("b", "Extra Voices")], guide)],
+                     game, tmp_path)
+    assert _area(game) == ["Main"]
+    assert "no option called 'K1CP compatibility'" in log
+
+
+def test_a_version_for_the_community_patch_is_not_put_on_top_of_the_basic_one(game, tmp_path, patcher):
+    guide = ("If running the Community Patch, install the Community Patch-Compatible install option; "
+             "otherwise, select Basic. For other outfits re-run the patcher.")
+    _run([_mod(tmp_path, "Back in Black", [("a", "Basic"), ("b", "Community Patch Compatible")], guide)],
+         game, tmp_path)
+    assert _area(game) == ["Community Patch Compatible"]
+
+
+# Add-ons that depend on another mod ----------------------------------------------------------
+
+@pytest.mark.parametrize("picked,expected", [
+    ("100% Brown", [t[1] for t in TAILOR]),
+    ("100% Brown (No Gloves)", [t[1] for t in TAILOR]),
+    ("Brown-Red-Blue", [TAILOR[0][1]]),
+])
+def test_the_brown_patch_follows_the_robes_the_player_picked(game, tmp_path, patcher, picked, expected):
+    _, _, asked = _run([_robes(tmp_path), _tailor(tmp_path)], game, tmp_path, picked)
+    assert _area(game) == [picked, *expected] and len(asked) == 1
+
+
+def test_the_picked_robes_are_remembered_for_a_later_install(game, tmp_path, patcher):
+    _run([_robes(tmp_path)], game, tmp_path, "100% Brown")
+    _, _, asked = _run([_tailor(tmp_path)], game, tmp_path, "")
+    assert _area(game)[1:] == [t[1] for t in TAILOR] and not asked
+
+
+@pytest.mark.parametrize("yes", [True, False])
+def test_robes_from_an_older_version_of_the_app_are_asked_about(game, tmp_path, patcher, yes):
+    _run([_robes(tmp_path)], game, tmp_path, "100% Brown")
+    m = mm.load_manifest("KOTOR1")
+    m.mods[0].options = None
+    mm.save_manifest(m)
+    _, _, asked = _run([_tailor(tmp_path)], game, tmp_path, lambda t, o: o[0 if yes else 1])
+    assert len(asked) == 1
+    assert _area(game)[1:] == [t[1] for t in TAILOR[:2 if yes else 1]]
+
+
+@pytest.mark.parametrize("build,file_id", [("k1_full", "x"), ("k1_spoilerfree", "2303")])
+@pytest.mark.parametrize("picked,icons", [("100% Brown", "All Brown"), ("Brown-Red-Blue", "Brown-Red-Blue"),
+                                          ("Brown-Red-Blue Alternative - recommended",
+                                           "Brown-Red-Blue Alternative")])
+def test_icons_match_the_robes(game, tmp_path, patcher, picked, icons, build, file_id):
+    folders = ("All Brown", "Brown-Red-Blue", "Brown-Red-Blue Alternative")
+    icon_mod = _mod(tmp_path, "HD Robe Icons for JC's Cloaked Jedi Robes", build=build, file_id=file_id,
+                    files={f"JC's Cloaked Jedis/{f}/ia_robe.tga": f for f in folders})
+    _run([_robes(tmp_path, build=build, file_id="1378"), icon_mod], game, tmp_path, picked)
+    assert (game / "Override" / "ia_robe.tga").read_text() == icons
+
+
+# Asking instead of taking the first (#158) -------------------------------------------------------
+
+def test_a_choice_the_guide_leaves_to_the_player_is_asked(game, tmp_path, patcher):
+    _, _, asked = _run([_robes(tmp_path)], game, tmp_path, "100% Brown (No Gloves)")
+    title, options = asked[0]
+    assert options[0] == "Brown-Red-Blue Alternative - recommended" and len(options) == 4
+    assert _area(game) == ["100% Brown (No Gloves)"]
+
+
+@pytest.mark.parametrize("answer", ["", None])
+def test_the_recommended_option_is_used_when_nobody_answers(game, tmp_path, patcher, answer):
+    _run([_robes(tmp_path)], game, tmp_path, answer)
+    assert _area(game) == ["Brown-Red-Blue Alternative"]
+
+
+def test_options_nothing_is_said_about_are_asked_in_an_official_build(game, tmp_path, patcher):
+    _, _, asked = _run([_mod(tmp_path, "Mystery", [("a", "Red"), ("b", "Blue")])], game, tmp_path, "Blue")
+    assert _area(game) == ["Blue"] and asked[0][1] == ["Red", "Blue"]
+
+
+def test_a_retry_does_not_ask_again(game, tmp_path, patcher):
+    patcher.fail = {"100% Brown"}
+    p, _, asked = _run([_robes(tmp_path)], game, tmp_path, "100% Brown")
+    assert p.mods[0].status is ModStatus.ERROR
+    patcher.fail = set()
+    p.retry_failed()
+    p._run()
+    assert _area(game) == ["100% Brown"] and len(asked) == 1
+
+
+# The option the guide recommends (#156) ------------------------------------------------------------
+
+@pytest.mark.parametrize("build,file_id", [("k1_full", ""), ("k1_spoilerfree", "2214"), ("", "")])
+def test_option_2_is_the_second_one_even_with_spaces_in_its_key(game, tmp_path, patcher, build, file_id):
+    guide = "Installation Instructions I personally recommend option 2."
+    _, _, asked = _run([_mod(tmp_path, "Slaves", SLAVES, guide, build=build, file_id=file_id)],
+                       game, tmp_path, "")
+    assert _area(game) == [SLAVES[1][1]] and not asked
+
+
+def test_option_numbers():
+    d = Directives(namespace_preferences=["option 2"])
+    assert match_option_index(["a", "b", "c"], d) == 1
+    assert match_option_index(["Option 1", "Option 20", "Option 2"], d) == 2
+    assert match_option_index(["Option 1", "Option 3"], d) is None, "the mod numbers its own"
+    assert match_option_index(["a"], d) is None
+
+
+@pytest.mark.parametrize("text,prefs,choice", [
+    ("I personally recommend option 2.", ["option 2"], False),
+    ("My personal recommendation would be option 2 or 3 (if using X).", ["option 2"], True),
+    ("If using Options 2 or 3 of Multifire, I would recommend the full version.", [], False),
+    ("Do not use option 3.", [], False),
+    ("Which of the three versions is used is up to your preference.", [], True),
+    ("If you would like to use the alternate heads, copy them.", [], False),
+])
+def test_what_the_guide_says_about_options(text, prefs, choice):
+    d = parse_directives(text)
+    assert [p for p in d.namespace_preferences if p.startswith("option ")] == prefs
+    assert d.player_choice is choice
+
+
+@pytest.mark.parametrize("guide,expected", [
+    ("Aesthetically, I strongly recommend the Brown-Red-Blue Alternative.", 3),
+    ("I recommend Brown-Red-Blue.", 2),
+    ("If you like it plain, use 100% Brown.", None),
+    ("I recommend 100% Brown and Brown-Red-Blue.", None),
+    ("I do not recommend Brown-Red-Blue.", None),
+])
+def test_an_option_recommended_by_name(guide, expected):
+    assert patch_options.recommended([o[1] for o in ROBES], guide) == expected
+
+
+# A patch that failed or is there already ---------------------------------------------------------------
+
+def test_a_failed_patcher_is_undone_before_the_next_way_is_tried(game, tmp_path, patcher, monkeypatch):
+    patcher.fail = {"only"}
+    monkeypatch.setattr(ps, "_try_win32_automation", lambda exe, g, cb: (
+        (g / AREA).write_text((g / AREA).read_text() + "by hand\n"), ps.StrategyResult(True, "win32"))[1])
+    p, _, _ = _run([_mod(tmp_path, "Plain")], game, tmp_path)
+    assert p.mods[0].status is ModStatus.DONE and _area(game) == ["by hand"]
+
+
+def test_an_error_the_guide_expects_does_not_install_the_mod_again(game, tmp_path, patcher, monkeypatch):
+    patcher.fail = {"only"}
+    monkeypatch.setattr(ps, "_try_win32_automation", lambda *a: pytest.fail("patched twice"))
+    p, _, _ = _run([_mod(tmp_path, "HQ Blasters", build="k1_spoilerfree", file_id="861")], game, tmp_path)
+    assert p.mods[0].status is ModStatus.DONE and _area(game) == ["only"]
+
+
+def test_nothing_is_left_of_a_patch_that_failed(game, tmp_path, patcher, monkeypatch):
+    """Not even the first step, when the second one is what failed."""
+    patcher.fail = {TAILOR[1][1]}
+    monkeypatch.setattr(ps, "_try_win32_automation", lambda *a: pytest.fail("cannot pick an option"))
+    p, _, _ = _run([_robes(tmp_path), _tailor(tmp_path)], game, tmp_path, "100% Brown")
+    assert p.mods[1].status is ModStatus.ERROR
+    assert _area(game) == ["100% Brown"]
+    assert (game / "Override" / "new.2da").read_text() == "100% Brown"
+    patcher.fail = set()
+    p.retry_failed()
+    p._run()
+    assert _area(game) == ["100% Brown", *(t[1] for t in TAILOR)]
+
+
+def test_stopping_a_patcher_undoes_it(game, tmp_path, patcher):
+    patcher.stop = {"only"}
+    p, _, _ = _run([_mod(tmp_path, "Plain")], game, tmp_path)
+    assert _area(game) == [] and "were undone" in p.mods[0].error
+    assert not (game / "Override" / "new.2da").exists()
+
+
+def test_installing_a_mod_again_does_not_patch_it_in_twice(game, tmp_path, patcher):
+    plain, other = _mod(tmp_path, "Plain"), _mod(tmp_path, "Other")
+    _run([plain, other], game, tmp_path)
+    for _ in range(3):
+        p, log, _ = _run([plain], game, tmp_path)
+        assert p.mods[0].status is ModStatus.DONE and "already in your game" in log
+    assert _area(game) == ["only", "only"], "one line for each of the two mods"
+
+
+def test_a_clean_copy_of_the_game_is_patched_again(game, tmp_path, patcher):
+    a, b = _mod(tmp_path, "Plain"), _mod(tmp_path, "Other")
+    _run([a, b], game, tmp_path)
+    (game / AREA).write_text("area\n")
+    (game / "Override" / "new.2da").unlink()
+    _run([b], game, tmp_path)
+    assert _area(game) == ["only"]
+    _run([a, b], game, tmp_path)
+    assert _area(game).count("only") == 2
+
+
+def test_a_patch_is_run_again_when_another_mod_replaced_the_file(game, tmp_path, patcher):
+    plain = _mod(tmp_path, "Plain")
+    whole = _mod(tmp_path, "Whole Area", files={"Modules/danm13.mod": "new area\n"})
+    _run([plain], game, tmp_path)
+    _run([whole, plain], game, tmp_path)
+    assert _area(game) == ["only"]
+
+
+def test_every_listed_option_keeps_its_number(tmp_path):
+    ini = tmp_path / "namespaces.ini"
+    ini.write_text("[Namespaces]\r\nNamespace1=No Section\r\nNamespace2=Two Words \r\n\r\n"
+                   "[Two Words]\r\nName=Second\r\nDescription=See [readme] first\r\nIniName=b.ini\r\n")
+    got = _parse_namespaces(ini)
+    assert [(o.key, o.name, o.ini_path.name) for o in got] == [
+        ("No Section", "No Section", "changes.ini"), ("Two Words", "Second", "b.ini")]
+    assert got[1].description == "See [readme] first"
+
+
+def test_a_compiled_script_is_put_back(game):
+    ini = game.parent / "changes.ini"
+    ini.write_text("[CompileList]\nFile0=talk.nss\n")
+    script = game / "Override" / "talk.ncs"
+    script.write_text("old")
+    guard = PatchGuard(game, ini)
+    script.write_text("newer")
+    assert guard.undo() and script.read_text() == "old"
+    guard.close()
+
+
+def test_a_file_that_cannot_be_put_back_is_admitted(game):
+    guard = PatchGuard(game, None)
+    (game / AREA).write_text("something else")
+    assert not guard.undo()

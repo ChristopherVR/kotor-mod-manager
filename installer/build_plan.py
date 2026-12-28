@@ -74,6 +74,7 @@ def _directives(rules: dict) -> dict:
     if rules.get("option"):
         # The player named one option, so the guide's own picks no longer apply.
         out.update(namespace_preferences=[rules["option"]], prefer_compatible=False,
+                   player_choice=False,
                    multi_run=False, multi_run_options=[], options_without=())
     return out
 

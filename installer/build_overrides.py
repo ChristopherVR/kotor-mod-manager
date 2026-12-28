@@ -256,6 +256,8 @@ K1_SPOILERFREE: dict[str, dict] = {
     # [35] Slim vs original necks is player taste. Slim is the installer
     # default; the choice cascades to entry 111's "Original Necks" folder.
     "1430": {"layer": LAYER_NPC,
+             # Not asked: entry 111 is set up for these necks.
+             "namespace_preferences": ["slim"], "player_choice": False,
              "note": "Neck style is player preference. Using the default (slim) "
                      "means entry 111's 'Optional - Original Necks' folder is skipped."},
 
@@ -317,27 +319,22 @@ K1_SPOILERFREE: dict[str, dict] = {
 
     # -- Layer 7: the Jedi robes chain -------------------------------------
 
-    # [51] The guide strongly recommends Brown-Red-Blue Alternative. This choice
-    # drives entries 52 and 186, so it must be pinned rather than defaulted.
+    # [51] The guide leaves the robe style to the player and recommends this one.
+    # Entries 52 and 186 follow whatever was picked here.
     "1378": {
         "layer": LAYER_ROBES,
         "namespace_preferences": ["Brown-Red-Blue Alternative", "Brown-Red-Blue"],
-        "note": "Guide recommends the Brown-Red-Blue Alternative robe style. "
-                "Entry 186's icon set must match this choice.",
     },
 
-    # [52] The 100% Brown compatibility patch applies ONLY if 100% Brown was
-    # chosen above. It was not, so the patch is explicitly suppressed.
+    # [52] The 100% Brown compatibility patch is run after the main option, and
+    # ONLY if 100% Brown was chosen above (see Pipeline._wants_addon).
     "1477": {
         "layer": LAYER_ROBES,
         "requires": ["1378"],
         "prefer_compatible": False,
         "namespace_preferences": [],
-        "multi_run": False,
+        "multi_run": True,
         "multi_run_options": [],
-        "file_except": ["100% Brown", "100 Brown"],
-        "note": "The 100% Brown compatibility patch is skipped on purpose - it "
-                "is only correct with Cloaked Jedi Robes' 100% Brown option.",
     },
 
     "2357": {"layer": LAYER_ROBES, "requires": ["1378"],
@@ -551,7 +548,7 @@ K1_SPOILERFREE: dict[str, dict] = {
     "2225": {"layer": LAYER_CONTENT},
     "1487": {"layer": LAYER_CONTENT},
     "324":  {"layer": LAYER_CONTENT, "note": "English only."},
-    "2214": {"layer": LAYER_CONTENT, "namespace_preferences": ["option 2", "2"],
+    "2214": {"layer": LAYER_CONTENT, "namespace_preferences": ["option 2"],
              "note": "Guide recommends option 2."},
     "guide:taris-rapid-transit": {"layer": LAYER_CONTENT, "note": "English only."},
     "2739": {"layer": LAYER_CONTENT},
@@ -654,7 +651,8 @@ K1_SPOILERFREE: dict[str, dict] = {
     # 2 or 3, which makes "Blaster Pistol & Blaster Rifle + Critical" the
     # matching JC's Blaster Adjustment option.
     "guide:multifire-and-autofire-and-finesse": {"layer": LAYER_CONTENT,
-                  "namespace_preferences": ["option 2", "option 3"],
+                  # Not asked: JC's Blaster Adjustment is set up for this pick.
+                  "namespace_preferences": ["option 2", "option 3"], "player_choice": False,
                   "note": "Guide recommends option 2 or 3."},
     "2827": {
         "layer": LAYER_LATE,
@@ -730,13 +728,13 @@ K1_SPOILERFREE: dict[str, dict] = {
              "no_overwrite": True,
              "note": "For this mod only: do not overwrite existing files."},
 
-    # [186] Icons must match the robe style chosen at entry 51.
+    # [186] The folder that matches the robe style picked at entry 51 is used
+    # (see Pipeline._follow_choice).
     "2303": {"layer": LAYER_UI_COSMETIC,
              "requires": ["1378"],
-             "file_only": ["JC's Cloaked Jedis", "Brown-Red-Blue"],
+             "file_only": ["JC's Cloaked Jedis"],
              "file_except": ["Effix"],
-             "note": "Icon set matches Cloaked Jedi Robes' Brown-Red-Blue "
-                     "Alternative. The Effix folder is for a mod not in this build."},
+             "note": "The Effix folder is for a mod not in this build."},
 
     "2025": {"layer": LAYER_UI_COSMETIC},
     "1792": {"layer": LAYER_WIDESCREEN},
@@ -816,7 +814,7 @@ BUILD_NOTES = {
 _SCALAR_FIELDS = {
     "prefer_compatible", "patch_first", "requires_patch", "multi_run",
     "rename_base_copies", "tolerate_patcher_errors", "no_overwrite",
-    "layer", "manual_only", "manual_reason", "tool_step",
+    "layer", "manual_only", "manual_reason", "tool_step", "player_choice",
 }
 
 

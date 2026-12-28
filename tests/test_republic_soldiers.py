@@ -73,11 +73,17 @@ def test_a_changed_archive_layout_is_reported(game, tmp_path):
 
 
 def _shade_runs(p, pm, tmp_path, monkeypatch):
-    root = _touch(tmp_path / "shade", "tslpatchdata/changes.ini")
+    inis = [f"tslpatchdata/{name}.ini" for name in OPTIONS]
+    root = _touch(tmp_path / "shade", *inis)
+    for ini in inis:
+        (root / ini).write_text(f"; {ini}")
+    (root / "tslpatchdata" / "namespaces.ini").write_text("[Namespaces]\n" + "".join(
+        f"Namespace{i}={name}\n" for i, name in enumerate(OPTIONS, 1)) + "".join(
+        f"[{name}]\nIniName={name}.ini\nName={name}\n" for name in OPTIONS))
     runs = []
 
-    def cascade(directives, option_hint, **_):
-        runs.append(OPTIONS[match_option_index(OPTIONS, directives, option_hint) or 0])
+    def cascade(option_key, **_):
+        runs.append(option_key)
         return StrategyResult(success=True, strategy="fake")
     monkeypatch.setattr(pipeline, "run_tslpatcher_cascade", cascade)
     _install(p, pm, root)

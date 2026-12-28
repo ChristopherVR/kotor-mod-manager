@@ -211,25 +211,36 @@ def _read_readme(root) -> str:
     return ""
 
 
+def ini_section(text: str, name: str) -> "re.Match | None":
+    """A section of an ini file: group 1 is its header line, group 2 what follows.
+    It ends at the next header line, as a '[' can also appear inside a text."""
+    return re.search(rf"^([ \t]*\[{re.escape(name)}\][^\n]*(?:\n|\Z))(.*?)(?=^[ \t]*\[|\Z)",
+                     text, re.M | re.S | re.I)
+
+
+def namespace_keys(text: str) -> list[str]:
+    """The options a namespaces.ini lists, in order. A key can contain spaces."""
+    listed = ini_section(text, "Namespaces")
+    return [k.strip() for k in re.findall(r"^[ \t]*Namespace\d+[ \t]*=[ \t]*(\S.*?)[ \t\r]*$",
+                                          listed.group(2), re.M | re.I)] if listed else []
+
+
 def _parse_namespaces(namespaces_ini: Path) -> list[NamespaceOption]:
-    """Parse HoloPatcher's namespaces.ini to get install options."""
+    """
+    Parse a namespaces.ini to get install options.
+
+    Every listed option is returned, even one without a section of its own: the
+    patcher is told which to run by its number in this list.
+    """
     try:
         text = namespaces_ini.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return []
 
-    # Find [Namespaces] section
-    ns_section = re.search(r"\[Namespaces\](.*?)(?=\[|$)", text, re.S)
-    if not ns_section:
-        return []
-
-    ns_keys = re.findall(r"^\s*Namespace\d+\s*=\s*(\S+)", ns_section.group(1), re.M | re.I)
     options = []
-    for key in ns_keys:
-        section = re.search(rf"\[{re.escape(key)}\](.*?)(?=\[|$)", text, re.S)
-        if not section:
-            continue
-        body = section.group(1)
+    for key in namespace_keys(text):
+        section = ini_section(text, key)
+        body = section.group(2) if section else ""
         ini_name  = re.search(r"^\s*IniName\s*=\s*(.+)$",   body, re.M | re.I)
         data_path = re.search(r"^\s*DataPath\s*=\s*(.*)$",   body, re.M | re.I)
         name      = re.search(r"^\s*Name\s*=\s*(.+)$",       body, re.M | re.I)

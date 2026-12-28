@@ -119,6 +119,11 @@ class InstalledMod:
     source_url: str = ""
     deployed_files: list[DeployedFile] = field(default_factory=list)
     baked_files: list[BakedFile] = field(default_factory=list)
+    # The patcher options that were run, by name. None: not known (installed by
+    # an older version of the app). Other mods' patches can depend on them.
+    options: Optional[list[str]] = None
+    # The patches that were run: {"id", "files", "order"}. See applied_patches.
+    patches: list[dict] = field(default_factory=list)
     # Incompatibilities the mod declares about ITSELF (parsed from its readme).
     incompatibilities: list[str] = field(default_factory=list)
     notes: str = ""
@@ -445,6 +450,10 @@ def _fold_into(keeper: InstalledMod, other: InstalledMod) -> None:
             f.created = f.created or old.created
         baked[f.rel_path] = f
     keeper.baked_files = list(baked.values())
+    if other.options is not None:
+        keeper.options = list(dict.fromkeys([*(keeper.options or []), *other.options]))
+    new = {p["id"] for p in other.patches}
+    keeper.patches = [p for p in keeper.patches if p["id"] not in new] + other.patches
     for inc in other.incompatibilities:
         if inc not in keeper.incompatibilities:
             keeper.incompatibilities.append(inc)
@@ -749,6 +758,8 @@ def record_install(
     source_host: str = "",
     source_url: str = "",
     displaced: Optional[dict[str, str]] = None,
+    options: Optional[list[str]] = None,
+    patches: Optional[list[dict]] = None,
 ) -> InstalledMod:
     """
     Record a completed install into the per-game manifest.
@@ -756,7 +767,8 @@ def record_install(
     Loose installs: pass plan_file_mappings [(dest_relative, source_path)] and
     optionally pre_existing (set of dest_relative that already existed) and
     displaced (what keep_displaced set aside).
-    Baked installs: pass snapshot_before/after signature dicts.
+    Baked installs: pass snapshot_before/after signature dicts, the names of the
+    options that were run, and the patches as {"id", "files"}.
     """
     with _MANIFEST_LOCK:
         manifest = load_manifest(game)
@@ -815,6 +827,8 @@ def record_install(
             category=category, source_host=source_host, source_url=source_url,
             deployed_files=deployed, baked_files=baked,
             incompatibilities=parse_incompatibilities(readme_text),
+            options=options,
+            patches=[{**p, "order": load_order} for p in patches or []],
         )
         # One mod can be recorded several times: once per component of a
         # multi-part install, and again every time a build is re-run. Fold
@@ -832,6 +846,63 @@ def record_install(
         manifest.mods.append(mod)
         save_manifest(manifest)
         return mod
+
+
+def applied_patches(game: str, game_root: Path, only: "Optional[set[str]]" = None) -> set[str]:
+    """
+    The patches (by id) that are certainly in the game as it is now.
+
+    Being in the library is not enough: the player may have put a clean copy of
+    the game back. A patch counts only when every file it added to is still the
+    one the app left there, and no mod has replaced that file as a whole since.
+    `only` limits the check to these ids, as it has to read the files.
+    """
+    mods = [m for m in load_manifest(game).mods if m.enabled]
+    known = [p for m in mods for p in m.patches if p.get("files")
+             and (only is None or p.get("id") in only)]
+    if not known:
+        return set()
+    written: dict[str, list] = {}       # path -> [(install order, checksum)]
+    replaced: dict[str, int] = {}       # path -> when a whole copy last went in
+    for m in mods:
+        for b in m.baked_files:
+            written.setdefault(b.rel_path.lower(), []).append((m.load_order, b.post_sha256))
+        for f in m.deployed_files:
+            rel = f.rel_path.lower()
+            replaced[rel] = max(replaced.get(rel, -1), m.load_order)
+    sums: dict[str, str] = {}
+
+    def intact(rel: str, order: int) -> bool:
+        low = rel.lower()
+        if replaced.get(low, -1) > order:
+            return False
+        if low not in sums:
+            path = resolve_ci(game_root, rel)
+            sums[low] = _sha256(path) if path.is_file() else ""
+        return bool(sums[low]) and any(
+            at >= order and sha == sums[low] for at, sha in written.get(low, []))
+
+    return {p["id"] for p in known
+            if all(intact(rel, p.get("order", 0)) for rel in p["files"])}
+
+
+def forget_patches(game: str, keep: set[str]) -> None:
+    """
+    Drop every record of a patch except these.
+
+    Called with what applied_patches found, before an install changes anything. A
+    patch that is not in the game now must not seem to be there later, once other
+    patches have been written to the same files.
+    """
+    with _MANIFEST_LOCK:
+        manifest = load_manifest(game)
+        stale = False
+        for m in manifest.mods:
+            kept = [p for p in m.patches if p.get("id") in keep]
+            stale = stale or len(kept) < len(m.patches)
+            m.patches = kept
+        if stale:
+            save_manifest(manifest)
 
 
 def loose_files_of(game: str, name: str, source_ref: str) -> dict[str, str]:

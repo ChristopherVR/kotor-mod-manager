@@ -24,14 +24,15 @@ from enum import Enum
 from pathlib import Path
 from typing import Callable, Optional
 
-from installer.build_directives import _path_matches, match_option_index
+from installer.build_directives import _COMPAT_TOKENS, _path_matches, match_option_index
 from installer.detector import (InstallMethod, InstallPlan, ModFileMapping,
                                 _collect_loose_files, detect, find_tslpatchdata,
                                 folder_choices, use_folder)
 from installer.extractor import ExtractionError, extract
 from installer.download_paths import adopt_old_folder, download_folder_name
 from installer.installer import InstallError, install
-from installer import build_overrides, cleanlist, mod_matching, texture_dedupe
+from installer import (build_overrides, cleanlist, mod_matching, patch_guard, patch_options,
+                       texture_dedupe)
 from installer.pathcase import CaseResolver, resolve_ci, rglob_ci
 from installer.patcher_strategy import run_tslpatcher_cascade
 from installer.runner import PatcherCancelled, PatcherError, run_holopatcher
@@ -172,6 +173,10 @@ class PipelineMod:
     extra_except: list[str] = field(default_factory=list)
     # Patcher options to run instead of the guide's usual ones, or None.
     run_options: Optional[list[str]] = None
+    # The patcher options that were run, by name. None until it is installed.
+    options_run: Optional[list[str]] = None
+    # The patches run for the part being installed, for the library.
+    patches: list[dict] = field(default_factory=list)
     # Unpacked and examined, but not installed yet. What went wrong is kept, and
     # the log lines too, so both appear at the mod's own turn.
     unpacked: bool = False
@@ -313,6 +318,12 @@ class Pipeline:
         # Versions picked this run: (mod, versions offered) -> file name.
         self._versions: dict = {}
         self._choice_locks: dict = {}
+        # Patcher options picked this run, so a retry does not ask again.
+        self._options_picked: dict = {}
+        # Patches that are in the game (see patch_guard.fingerprint), and those
+        # of them that were already there when this run began.
+        self._applied: set[str] = set()
+        self._applied_before: set[str] = set()
         # When True, never fall back to a manual GUI click (fully unattended).
         self._auto_unattended = auto_unattended
         # Mod-manager recording. game_key is the manifest scope (profile id or
@@ -459,6 +470,7 @@ class Pipeline:
 
     def _run_mods(self) -> None:
         self._capture_baseline_once()
+        self._load_applied()
         self._apply_layer_order()
         pending = [pm for pm in self._mods if pm.status not in (ModStatus.DONE, ModStatus.SKIPPED)]
         self._resolve_skip_constraints()
@@ -1791,6 +1803,7 @@ class Pipeline:
                 self._install_progress(pm, (i - 1) / total, f"{plan.method.name} ({i}/{total})")
                 self._prepare(pm, plan)
                 pre = self._pre_install_snapshot(plan, pm)
+                pm.patches = []
                 try:
                     self._install_one(pm, plan)
                     any_succeeded = True
@@ -1834,6 +1847,7 @@ class Pipeline:
                 self._flag_manual(pm, manual)
             else:
                 self._remove_leftovers(pm, earlier_files)
+                pm.options_run = pm.options_run or []
                 self._set_status(pm, ModStatus.DONE)
                 note = f" via {pm.strategy_used}" if pm.strategy_used else ""
                 self._log(f"  Installed.{note}", "success")
@@ -1841,8 +1855,11 @@ class Pipeline:
             self._set_status(pm, ModStatus.ERROR, str(e)[:1500])
             self._log(f"  Install error: {e}", "error")
             pm.error = str(e)
-        except PatcherCancelled:
-            pm.error = ("You stopped the install while this mod was changing the game, so it "
+        except PatcherCancelled as e:
+            pm.error = ("You stopped the install while this mod was changing the game, so its "
+                        "changes were undone. It is not installed."
+                        if getattr(e, "undone", False) else
+                        "You stopped the install while this mod was changing the game, so it "
                         "is only partly installed. Install it again before you play.")
             self._set_status(pm, ModStatus.ERROR, pm.error)
             self._log(f"  {pm.error}", "warning")
@@ -1995,116 +2012,9 @@ class Pipeline:
 
         method = plan.method
 
-        # ---- HoloPatcher: fully headless ----
-        if method == InstallMethod.HOLOPATCHER:
-            exe = plan.holopatcher_exe
-            tslpatchdata = self._patch_data(plan, exe)
-            if not exe or not tslpatchdata:
-                raise PatcherError("Cannot find HoloPatcher.exe or tslpatchdata/")
-
-            ns_index = 0
-            if plan.namespaces:
-                names = [f"{ns.name} {ns.description}" for ns in plan.namespaces]
-                matched = match_option_index(names, dirs, mod.option_hint)
-                if matched is not None:
-                    ns_index = matched
-                    self._log(
-                        f"    Namespace: {plan.namespaces[ns_index].name} "
-                        f"(matched build-guide instructions)", "muted")
-                elif (picked := self._pick_option(pm, plan)) is not None:
-                    ns_index = picked
-                else:
-                    self._log(
-                        f"    Namespace: {plan.namespaces[ns_index].name} "
-                        f"(default of {len(plan.namespaces)})", "muted")
-            # "Install the main option, then re-run for X": when the guide asks
-            # for a second run and matched a non-default option, that option is
-            # the SECOND step - running it alone fails (e.g. Yavin Station
-            # Hangar's visible-forcefield add-on needs the main install first).
-            indices = [ns_index]
-            if dirs.multi_run and ns_index != 0:
-                indices = [0, ns_index]
-                self._log(
-                    "    Build guide: installing the main option first, then "
-                    f"re-running for '{plan.namespaces[ns_index].name}'.", "muted")
-            for idx in indices:
-                run_holopatcher(exe, game_path, tslpatchdata, idx, log_cb,
-                                stop_event=self._stop_event)
-            pm.strategy_used = "holopatcher"
-            self._apply_compat_patches(pm, plan)
-
-        # ---- TSLPatcher: strategy cascade (headless first) ----
-        elif method == InstallMethod.TSLPATCHER:
-            def on_waiting() -> None:
-                self._set_status(pm, ModStatus.WAITING_PATCHER)
-                self._log(
-                    f"  [TSLPatcher] Manual step for: {mod.name}\n"
-                    f"    Game path is on your clipboard - paste it, click Install, close the window.",
-                    "warning"
-                )
-
-            multi_opts = dirs.multi_run_options
-            if not multi_opts and dirs.multi_run and dirs.namespace_preferences:
-                # "Re-run the installer for the X option": main install first,
-                # then the named option.
-                multi_opts = ["", dirs.namespace_preferences[0]]
-            if multi_opts:
-                # Run the patcher once per named option in the order the build
-                # guide specifies (e.g. TSLRCM Tweak Pack's 6 separate options).
-                strategies: list[str] = []
-                for i, opt in enumerate(multi_opts, 1):
-                    label = opt if opt else "main (default)"
-                    self._log(
-                        f"    Run {i}/{len(multi_opts)}: {label}", "muted")
-                    run_dirs = copy.copy(dirs)
-                    # Empty string = install the default/main option; non-empty = named option.
-                    if opt:
-                        run_dirs.namespace_preferences = [opt]
-                        run_dirs.prefer_compatible = False
-                    else:
-                        run_dirs.namespace_preferences = []
-                        run_dirs.prefer_compatible = False
-                    run_dirs.multi_run = False
-                    run_dirs.multi_run_options = []
-                    result = run_tslpatcher_cascade(
-                        mod_root=plan.mod_root,
-                        exe=plan.tslpatcher_exe,
-                        game_dir=game_path,
-                        option_hint=opt,
-                        directives=run_dirs,
-                        cb=log_cb,
-                        on_waiting=on_waiting,
-                        allow_manual=not self._auto_unattended,
-                        stop_event=self._stop_event,
-                    )
-                    strategies.append(result.strategy)
-                    if pm.status == ModStatus.WAITING_PATCHER:
-                        self._set_status(pm, ModStatus.INSTALLING)
-                pm.strategy_used = f"{strategies[0]}x{len(strategies)}"
-            else:
-                option_key = ""
-                if len(plan.namespaces) > 1 and match_option_index(
-                        [f"{ns.key} {ns.name}" for ns in plan.namespaces],
-                        dirs, mod.option_hint) is None:
-                    picked = self._pick_option(pm, plan)
-                    if picked is not None:
-                        option_key = plan.namespaces[picked].key
-                result = run_tslpatcher_cascade(
-                    mod_root=plan.mod_root,
-                    exe=plan.tslpatcher_exe,
-                    game_dir=game_path,
-                    option_hint=mod.option_hint,
-                    directives=dirs,
-                    cb=log_cb,
-                    on_waiting=on_waiting,
-                    allow_manual=not self._auto_unattended,
-                    stop_event=self._stop_event,
-                    option_key=option_key,
-                )
-                pm.strategy_used = result.strategy
-                if pm.status == ModStatus.WAITING_PATCHER:
-                    self._set_status(pm, ModStatus.INSTALLING)
-
+        # ---- Patchers: the options are settled first, then run one by one ----
+        if self._is_patcher_plan(plan):
+            self._run_patches(pm, plan, self._patch_runs(pm, plan, dirs), dirs, log_cb)
             self._apply_compat_patches(pm, plan)
 
         # ---- TLK replacement / multi-variant ----
@@ -2201,8 +2111,8 @@ class Pipeline:
 
     @staticmethod
     def _is_players_own(mod: BuildMod) -> bool:
-        """A mod the player added, so there is no guide entry checked by hand. The
-        official builds never stop to ask: their outcome is known to work."""
+        """A mod the player added, so there is no guide entry checked by hand. In the
+        official builds a question is only asked when the guide leaves it to them."""
         return mod.build_key not in build_overrides.BUILD_OVERRIDES
 
     def _pick(self, pm: PipelineMod, what: str, body: str, options: list[str]) -> "int | None":
@@ -2219,8 +2129,12 @@ class Pipeline:
     def _choose_folders(self, pm: PipelineMod, plan: InstallPlan) -> None:
         for p in [plan, *plan.sub_plans]:
             for choice in folder_choices(p):
-                picked = None
-                if self._is_players_own(pm.build_mod):
+                picked = self._follow_choice(pm, choice.names)
+                if picked is not None:
+                    use_folder(p, choice, choice.names[picked])
+                    self._log(f"    Using {choice.names[picked]}, to match the option you "
+                              f"picked earlier.", "muted")
+                elif self._is_players_own(pm.build_mod) or pm.build_mod.directives.player_choice:
                     picked = self._pick(
                         pm, "which version?",
                         "These folders in the mod hold different versions of the same files. "
@@ -2231,6 +2145,17 @@ class Pipeline:
                 if picked is None:
                     self._log(f"    {', '.join(choice.names)} hold versions of the same "
                               f"files. Where they clash, {choice.names[-1]} is used.", "muted")
+
+    def _follow_choice(self, pm: PipelineMod, names: list[str]) -> "int | None":
+        """The one of these that goes with an option picked in a mod this one is for,
+        such as the icons for the robe colour the player chose."""
+        about = f"{pm.build_mod.name}. {pm.build_mod.directives.raw}"
+        for name, chosen in self._other_choices(pm):
+            if chosen and patch_options.mentions(about, name):
+                picked = patch_options.same_choice(names, chosen)
+                if picked is not None:
+                    return picked
+        return None
 
     def _choose_tlk(self, pm: PipelineMod, plan: InstallPlan, dirs) -> None:
         """Keep only the dialog.tlk to install, so the library knows which it was."""
@@ -2244,16 +2169,264 @@ class Pipeline:
                                 "you want. If you close this, the first one is used.", names)
         plan.tlk_variants = [plan.tlk_variants[picked or 0]]
 
-    def _pick_option(self, pm: PipelineMod, plan: InstallPlan) -> "int | None":
-        if len(plan.namespaces) < 2 or not self._is_players_own(pm.build_mod):
-            return None
-        labels = _unique([ns.name for ns in plan.namespaces])
-        about = "\n".join(f"{label}: {ns.description}" for label, ns
-                          in zip(labels, plan.namespaces) if ns.description)
-        return self._pick(pm, "which option?",
-                          "This mod's installer has several options. Pick the one you want. "
-                          "If you close this, the first one is used."
-                          + (f"\n\n{about}" if about else ""), labels)
+    # Which patcher options to run --------------------------------------------------
+
+    def _patch_runs(self, pm: PipelineMod, plan: InstallPlan, dirs, ask: bool = True) -> list[int]:
+        """
+        The options of a patcher mod to run, in order, each at most once.
+
+        A patch adds to the game's files, so running one twice adds everything
+        twice. An option the guide names but the mod does not have is therefore
+        left out: it never turns into another run of the first one.
+        """
+        options = plan.namespaces
+        if len(options) < 2:
+            return [0]
+        hint = pm.build_mod.option_hint
+
+        def find(d, legacy: str = "") -> "int | None":
+            found = match_option_index([f"{ns.key} {ns.name}" for ns in options], d, legacy)
+            return found if found is not None else match_option_index(
+                [f"{ns.name} {ns.description}" for ns in options], d, legacy)
+
+        # The guide lists the runs ("" is the main option).
+        if dirs.multi_run_options:
+            runs = []
+            for name in dirs.multi_run_options:
+                d = copy.copy(dirs)
+                d.prefer_compatible, d.namespace_preferences = False, [name]
+                at = find(d) if name else 0
+                if at is None:
+                    self._log(f"    This mod has no option called '{name}', so that step was "
+                              f"left out.", "warning")
+                elif at not in runs:
+                    runs.append(at)
+            if runs:
+                return runs
+
+        addons = [i for i, ns in enumerate(options) if patch_options.is_addon(ns.name)]
+        main = [i for i in range(len(options)) if i not in addons]
+        if not main:
+            main, addons = list(range(len(options))), []
+
+        best = find(dirs, hint)
+        if best is None:
+            best = patch_options.recommended([ns.name for ns in options], dirs.raw)
+        runs = []
+        if best in addons:      # goes on top of the main option, never instead of it
+            runs, best = [best], None
+
+        if len(main) == 1:
+            first = main[0]
+        elif best is None and (dirs.multi_run or runs) and not dirs.player_choice:
+            first = main[0]     # "install the main option, then ..."
+        elif ask and (best is None or dirs.player_choice):
+            first = self._pick_option(pm, plan, main, best)
+        else:
+            first = main[0] if best is None else best
+        # "Install the main option, then re-run for X": X is the second step, and
+        # fails on its own. A version made for the community patch is not one.
+        for_patch = dirs.prefer_compatible and best is not None and any(
+            t in options[best].name.lower() for t in _COMPAT_TOKENS)
+        if dirs.multi_run and best == first != main[0] and not for_patch \
+                and not dirs.player_choice:
+            self._log(f"    Build guide: installing the main option first, then "
+                      f"re-running for '{options[first].name}'.", "muted")
+            first, runs = main[0], [first, *runs]
+
+        for i in addons:
+            if i not in runs and ask and (dirs.multi_run or self._is_players_own(pm.build_mod)) \
+                    and self._wants_addon(pm, options[i], dirs):
+                runs.append(i)
+        out = [first, *(i for i in runs if i != first)]
+        self._log(f"    Option: {', then '.join(options[i].name for i in out)}", "muted")
+        left = [options[i].name for i in addons if i not in out]
+        if left and ask:
+            self._log(f"    Not needed for your mods: {', '.join(left)}", "muted")
+        return out
+
+    def _pick_option(self, pm: PipelineMod, plan: InstallPlan, among: list[int],
+                     best: "int | None") -> int:
+        """Ask which of a mod's alternatives to install, the recommended one first."""
+        memo = (pm.build_mod.file_id, patch_guard.fingerprint(plan.namespaces[among[0]].ini_path))
+        if memo in self._options_picked:
+            return self._options_picked[memo]       # a retry does not ask again
+        order = [best, *(i for i in among if i != best)] if best in among else list(among)
+        labels = _unique([plan.namespaces[i].name for i in order])
+        about = "\n".join(f"{label}: {plan.namespaces[i].description}" for label, i
+                          in zip(labels, order) if plan.namespaces[i].description)
+        why = "If you close this, the first one is used."
+        if best in among:
+            labels[0] += " - recommended"
+            why = "The first one is what the build guide recommends, and is used if you close this."
+        picked = self._pick(pm, "which option?",
+                            f"This mod's installer has several options. Pick the one you want. {why}"
+                            + (f"\n\n{about}" if about else ""), labels)
+        self._options_picked[memo] = order[picked or 0]
+        return order[picked or 0]
+
+    def _other_choices(self, pm: PipelineMod) -> "list[tuple[str, Optional[list[str]]]]":
+        """The player's other mods with the options picked in each, None when unknown."""
+        patchers = {InstallMethod.TSLPATCHER.name, InstallMethod.HOLOPATCHER.name}
+        out = {im.name: im.options if im.options or im.install_method in patchers else []
+               for im in self._library() if im.enabled and im.name != pm.build_mod.name}
+        for o in self._mods:
+            if o is not pm and o.status not in (ModStatus.SKIPPED, ModStatus.ERROR):
+                if o.options_run is not None or o.build_mod.name not in out:
+                    out[o.build_mod.name] = o.options_run
+        return list(out.items())
+
+    def _wants_addon(self, pm: PipelineMod, option, dirs) -> bool:
+        """
+        Whether an add-on option fits the player's other mods: it is for one of
+        them, or for the option picked in one ("100% Brown Compatibility Patch").
+        When that was picked before the app kept track, only the player knows.
+        """
+        subject = patch_options.addon_subject(option.name)
+        about = f"{dirs.raw} {option.name}. {option.description}"
+        unknown = ""
+        for name, chosen in self._other_choices(pm):
+            if not patch_options.mentions(about, name):
+                continue
+            if chosen is None:
+                unknown = name
+            elif patch_options.same_choice([subject], chosen) is not None:
+                return True
+        if mod_matching.find(subject, self._present_mods(pm)):
+            return True
+        if not unknown:
+            return False
+        yes = f"Yes, add {option.name}"
+        return self.confirm(
+            f"{pm.build_mod.name}: add {option.name}?",
+            f"This depends on the option you picked for {unknown}."
+            + (f"\n\n{option.description}" if option.description else ""),
+            [yes, "No, leave it out"]) == yes
+
+    # Running them -------------------------------------------------------------------
+
+    def _run_patches(self, pm: PipelineMod, plan: InstallPlan, runs: list[int], dirs,
+                     log_cb) -> None:
+        """
+        Run these options of a patcher mod, all or none of them.
+
+        When one fails, everything this plan did is undone, so pressing Retry
+        starts from a clean slate instead of adding the first part again.
+        """
+        exe = plan.holopatcher_exe if plan.method == InstallMethod.HOLOPATCHER else plan.tslpatcher_exe
+        data = self._patch_data(plan, exe) or find_tslpatchdata(plan.mod_root)
+        if plan.method == InstallMethod.HOLOPATCHER and not (exe and data):
+            raise PatcherError("Cannot find HoloPatcher.exe or tslpatchdata/")
+        steps = []
+        for i in runs:
+            option = plan.namespaces[i] if i < len(plan.namespaces) else None
+            ini = option.ini_path if option else (resolve_ci(data, "changes.ini") if data else None)
+            key = patch_guard.fingerprint(ini) or f"{data}#{i}"
+            steps.append((i, option, ini, key))
+        self._check_applied({key for *_, key in steps})
+
+        guards: list[patch_guard.PatchGuard] = []
+        done: list[dict] = []
+        try:
+            for i, option, ini, key in steps:
+                name = option.name if option else "This patch"
+                if key in self._applied:
+                    self._log(f"    {name}: already in your game. Left as it is, because running "
+                              f"it again would add everything twice.", "muted")
+                    continue
+                guard = patch_guard.PatchGuard(self._game_path, ini)
+                guards.append(guard)
+                if len(steps) > 1:
+                    self._log(f"    Run {steps.index((i, option, ini, key)) + 1}/{len(steps)}: "
+                              f"{name}", "muted")
+                self._run_patch(pm, plan, i, option, exe, data, dirs, guard, log_cb)
+                self._applied.add(key)
+                done.append({"id": key, "files": [
+                    rel for rel in guard.changed() if patch_guard.adds_to(rel)]})
+        except Exception as e:
+            if not (getattr(dirs, "tolerate_patcher_errors", False)
+                    and not isinstance(e, PatcherCancelled)):
+                self._applied -= {d["id"] for d in done}
+                undone = all([g.undo() for g in reversed(guards)])
+                if isinstance(e, PatcherCancelled):
+                    e.undone = undone
+                elif not undone:
+                    raise PatcherError(
+                        f"{e}\nThe patcher stopped half way, and what it had already changed "
+                        f"could not all be put back.") from e
+                raise
+            # The guide expects an error from this mod: its work stays.
+            files = guards[-1].changed() if guards else []
+            if files:
+                self._applied.add(key)
+                done.append({"id": key, "files": [r for r in files if patch_guard.adds_to(r)]})
+            raise
+        finally:
+            pm.patches += done
+            for g in guards:
+                g.close()
+        pm.options_run = _dedupe_keep_order(
+            [*(pm.options_run or []), *(o.name for _, o, _, _ in steps if o)])
+
+    def _run_patch(self, pm: PipelineMod, plan: InstallPlan, index: int, option, exe, data,
+                   dirs, guard, log_cb) -> None:
+        if plan.method == InstallMethod.HOLOPATCHER:
+            run_holopatcher(exe, self._game_path, data, index, log_cb,
+                            stop_event=self._stop_event)
+            pm.strategy_used = "holopatcher"
+            return
+
+        def on_waiting() -> None:
+            self._set_status(pm, ModStatus.WAITING_PATCHER)
+            pick = f"pick '{option.name}', " if option and index else ""
+            self._log(
+                f"  [TSLPatcher] Manual step for: {pm.build_mod.name}\n"
+                f"    Game path is on your clipboard - {pick}paste it, click Install, close the window.",
+                "warning"
+            )
+
+        result = run_tslpatcher_cascade(
+            mod_root=plan.mod_root,
+            exe=exe,
+            game_dir=self._game_path,
+            option_hint=pm.build_mod.option_hint,
+            directives=dirs,
+            cb=log_cb,
+            on_waiting=on_waiting,
+            allow_manual=not self._auto_unattended,
+            stop_event=self._stop_event,
+            option_key=option.key if option else "",
+            guard=guard,
+        )
+        pm.strategy_used = result.strategy
+        if pm.status == ModStatus.WAITING_PATCHER:
+            self._set_status(pm, ModStatus.INSTALLING)
+
+    def _check_applied(self, keys: set) -> None:
+        """
+        Of the patches found in the game when this run began, drop those that a
+        mod installed since has replaced files of. They have to be run again.
+        """
+        earlier = keys & self._applied_before
+        if earlier:
+            from installer import mod_manager
+            still = mod_manager.applied_patches(self._game_key, self._game_path, earlier)
+            self._applied -= earlier - still
+            self._applied_before -= earlier - still
+
+    def _load_applied(self) -> None:
+        """What earlier runs patched into the game. Read before anything changes:
+        only then does a file that differs mean the game itself was replaced."""
+        self._applied, self._applied_before = set(), set()
+        if not self._record_to_library:
+            return
+        try:
+            from installer import mod_manager
+            self._applied_before = mod_manager.applied_patches(self._game_key, self._game_path)
+            self._applied = set(self._applied_before)
+            mod_manager.forget_patches(self._game_key, self._applied)
+        except Exception as e:      # without this, patches run as they always did
+            self._log(f"  (could not check which patches are in the game: {e})", "muted")
 
     @staticmethod
     def _is_patcher_plan(plan: InstallPlan) -> bool:
@@ -2286,36 +2459,20 @@ class Pipeline:
     def _install_sub_plan(self, pm: PipelineMod, sub_plan: InstallPlan) -> None:
         """Execute a single compat-patch sub-plan without full directive processing."""
         game_path = self._game_path
-        mod = pm.build_mod
         method = sub_plan.method
 
         def log_cb(msg: str) -> None:
             self._log(f"      {msg}", "muted")
 
-        if method == InstallMethod.HOLOPATCHER:
-            exe = sub_plan.holopatcher_exe
-            tslpatchdata = self._patch_data(sub_plan, exe)
-            if exe and tslpatchdata:
-                run_holopatcher(exe, game_path, tslpatchdata, 0, log_cb,
-                                stop_event=self._stop_event)
-
-        elif method == InstallMethod.TSLPATCHER:
-            def on_waiting_sub() -> None:
-                self._set_status(pm, ModStatus.WAITING_PATCHER)
-
-            run_tslpatcher_cascade(
-                mod_root=sub_plan.mod_root,
-                exe=sub_plan.tslpatcher_exe,
-                game_dir=game_path,
-                option_hint=mod.option_hint,
-                directives=mod.directives,
-                cb=log_cb,
-                on_waiting=on_waiting_sub,
-                allow_manual=not self._auto_unattended,
-                stop_event=self._stop_event,
-            )
-            if pm.status == ModStatus.WAITING_PATCHER:
-                self._set_status(pm, ModStatus.INSTALLING)
+        if self._is_patcher_plan(sub_plan):
+            # The guide's "option 2" and its re-runs are about the mod itself.
+            dirs = copy.copy(self._directives_for(pm))
+            dirs.multi_run, dirs.multi_run_options = False, []
+            dirs.player_choice = False
+            dirs.namespace_preferences = [
+                p for p in dirs.namespace_preferences if not p.lower().startswith("option ")]
+            runs = self._patch_runs(pm, sub_plan, dirs, ask=False)
+            self._run_patches(pm, sub_plan, runs, dirs, log_cb)
 
         elif method == InstallMethod.MULTIPLE:
             # Recursively handle each sub-plan, respecting file_except exclusions.
@@ -2900,10 +3057,9 @@ class Pipeline:
                     "muted")
             else:
                 self._log(
-                    f"  Heads up for '{mod.name}': this mod's guide asks for the patcher to "
-                    f"be run more than once (e.g. a compatibility or optional component). "
-                    f"The main option was installed; re-run it for any extra options you want.",
-                    "warning")
+                    f"  Heads up for '{mod.name}': this mod has extra options, and the ones that "
+                    f"fit your other mods are added. Run its installer yourself for any others "
+                    f"you want.", "warning")
             if mod.instructions:
                 self._log(f"    Guide: {mod.instructions[:400]}", "muted")
         for note in dirs.manual_notes[:3]:
@@ -3037,6 +3193,10 @@ class Pipeline:
         return {"baked": False, "mappings": mappings, "pre_existing": pre_existing,
                 "displaced": displaced}
 
+    def _is_recorded(self, pm: PipelineMod) -> bool:
+        ref = str(_library_ref(pm.build_mod))
+        return any(m.enabled and str(m.source_ref) == ref for m in self._library())
+
     def _record_install(self, pm: PipelineMod, plan: InstallPlan, pre: dict) -> None:
         if not self._record_to_library or not pre:
             return
@@ -3045,6 +3205,8 @@ class Pipeline:
         try:
             if pre.get("baked"):
                 after = mod_manager.snapshot_targets(self._game_path)
+                if after == pre.get("before") and self._is_recorded(pm):
+                    return      # every patch was in the game already
                 mod_manager.record_install(
                     self._game_key, self._game_path,
                     name=mod.name, install_method=plan.method.name,
@@ -3052,6 +3214,7 @@ class Pipeline:
                     source_ref=_library_ref(mod),
                     deploy_kind=mod_manager.DeployKind.BAKED.value,
                     snapshot_before=pre.get("before"), snapshot_after=after,
+                    options=pm.options_run or [], patches=pm.patches,
                     build_key=mod.build_key, option_hint=mod.option_hint,
                     readme_text=plan.readme_text, game_type=self._game_type,
                     source_slug=mod.slug, category=getattr(mod, "category", "") or "",

@@ -66,15 +66,14 @@ def test_hq_blasters_renames_the_rifle_model_instead_of_deleting_it():
     assert out.tolerate_patcher_errors
 
 
-def test_jedi_tailor_does_not_install_the_brown_compatibility_patch():
-    """That patch is only right with Cloaked Jedi Robes' 100% Brown option,
-    which this build does not use."""
+def test_jedi_tailor_leaves_the_brown_patch_to_the_robes_the_player_picked():
+    """That patch is only right with Cloaked Jedi Robes' 100% Brown option, so it
+    is an extra step after the main one, never an option of its own."""
     out = build_overrides.apply(
         Directives(prefer_compatible=True, multi_run=True),
         "k1_spoilerfree", "1477")
     assert not out.prefer_compatible
-    assert not out.multi_run
-    assert "100% Brown" in out.file_except
+    assert out.multi_run and not out.multi_run_options
     assert out.requires == ["1378"]
 
 
