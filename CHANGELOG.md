@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.30.1] - 2026-12-28
+
+### Bug Fixes
+
+- Ask which version of a mod you want, and never install the same mod changes twice
 ## [0.30.0] - 2026-12-25
 
 ### Features
