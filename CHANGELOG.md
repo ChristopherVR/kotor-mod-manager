@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.32.0] - 2026-12-28
+
+### Features
+
+- Choose whether the app asks before adding a mod twice
+
+### Bug Fixes
+
+- No more false alarms about mods you already have, and a damaged game file no longer freezes the install
 ## [0.31.0] - 2026-12-28
 
 ### Features
