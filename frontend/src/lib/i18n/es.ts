@@ -263,6 +263,10 @@ export const es: Dict = {
   "settings.patcher.resolvedPath": "Ruta resuelta",
   "settings.patcher.strategiesTitle": "Cómo se parchean los mods",
   "settings.patcher.strategiesHint": "Las estrategias se prueban en orden hasta que una funcione:",
+  "settings.patcher.installedTitle": "Mods que ya instalaste",
+  "settings.patcher.askInstalled": "Preguntar antes de añadir un mod dos veces",
+  "settings.patcher.askInstalledHint":
+    "Si parece que un mod ya está en tu juego, por ejemplo porque lo instalaste tú, se pregunta antes de volver a instalarlo. Si está desactivado, esos mods se instalan sin preguntar y sus cambios pueden quedar duplicados en el juego.",
   "settings.patcher.customTitle": "Parcheador personalizado",
   "settings.patcher.customHint": "Indica tu propio ejecutable de HoloPatcher/TSLPatcher para reemplazar el motor incluido.",
   "settings.patcher.customLabel": "Ejecutable del parcheador",

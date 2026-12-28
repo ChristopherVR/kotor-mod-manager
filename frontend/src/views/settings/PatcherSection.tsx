@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
 import { useT } from "@/lib/i18n";
 
 interface PatcherSectionProps {
@@ -27,6 +28,8 @@ export function PatcherSection({ addLog }: PatcherSectionProps) {
   const [loading, setLoading] = useState(true);
   const [customPath, setCustomPath] = useState("");
   const [saving, setSaving] = useState(false);
+  // null until loaded, so the switch never shows a state that is not the saved one.
+  const [askInstalled, setAskInstalled] = useState<boolean | null>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -42,6 +45,25 @@ export function PatcherSection({ addLog }: PatcherSectionProps) {
   }, [addLog]);
 
   useEffect(() => { refresh(); }, [refresh]);
+
+  useEffect(() => {
+    let alive = true;
+    api.getSettings()
+      .then(s => { if (alive) setAskInstalled(s.ask_if_installed ?? true); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
+
+  const toggleAskInstalled = async (on: boolean) => {
+    setAskInstalled(on);
+    try {
+      const settings = await api.getSettings();
+      await api.setSettings({ ...settings, ask_if_installed: on });
+    } catch (e: any) {
+      setAskInstalled(!on);
+      addLog(`Failed to save settings: ${e?.message}`, "error");
+    }
+  };
 
   const persist = async (path: string) => {
     setSaving(true);
@@ -127,6 +149,20 @@ export function PatcherSection({ addLog }: PatcherSectionProps) {
               )}
             </>
           )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader><CardTitle>{t("settings.patcher.installedTitle")}</CardTitle></CardHeader>
+        <CardContent>
+          <div className="flex items-center justify-between gap-4">
+            <div className="space-y-0.5">
+              <Label htmlFor="ask-installed">{t("settings.patcher.askInstalled")}</Label>
+              <p className="text-xs text-muted-foreground">{t("settings.patcher.askInstalledHint")}</p>
+            </div>
+            <Switch id="ask-installed" checked={askInstalled ?? true} disabled={askInstalled === null}
+              onCheckedChange={toggleAskInstalled} />
+          </div>
         </CardContent>
       </Card>
 

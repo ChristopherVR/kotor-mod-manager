@@ -16,7 +16,7 @@ import cinzelLicense from "../../../../docs/fonts/cinzel-LICENSE.txt?raw";
 import dmSansLicense from "../../../../docs/fonts/dm-sans-LICENSE.txt?raw";
 import { ArchiveSection } from "./ArchiveSection";
 
-const EMPTY: Settings = { kotor1_path: "", kotor2_path: "", download_dir: "", language: "en", custom_patcher_path: "", seven_zip_path: "", nexus_api_key: "", preferred_resolution: "" };
+const EMPTY: Settings = { kotor1_path: "", kotor2_path: "", download_dir: "", language: "en", custom_patcher_path: "", seven_zip_path: "", nexus_api_key: "", preferred_resolution: "", ask_if_installed: true };
 
 interface GeneralSectionProps {
   addLog: (message: string, tag?: string) => void;

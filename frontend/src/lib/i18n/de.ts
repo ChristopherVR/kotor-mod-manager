@@ -263,6 +263,10 @@ export const de: Dict = {
   "settings.patcher.resolvedPath": "Aufgelöster Pfad",
   "settings.patcher.strategiesTitle": "Wie Mods gepatcht werden",
   "settings.patcher.strategiesHint": "Die Strategien werden der Reihe nach versucht, bis eine erfolgreich ist:",
+  "settings.patcher.installedTitle": "Bereits installierte Mods",
+  "settings.patcher.askInstalled": "Vor doppeltem Installieren fragen",
+  "settings.patcher.askInstalledHint":
+    "Wenn ein Mod schon in deinem Spiel zu sein scheint, zum Beispiel weil du ihn selbst installiert hast, wird vor dem erneuten Installieren gefragt. Ist dies ausgeschaltet, werden solche Mods ohne Nachfrage installiert, und ihre Änderungen können doppelt im Spiel landen.",
   "settings.patcher.customTitle": "Benutzerdefinierter Patcher",
   "settings.patcher.customHint": "Gib deine eigene HoloPatcher-/TSLPatcher-Anwendung an, um die mitgelieferte Engine zu überschreiben.",
   "settings.patcher.customLabel": "Patcher-Anwendung",

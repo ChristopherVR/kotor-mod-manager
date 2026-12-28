@@ -365,6 +365,10 @@ export const en: Dict = {
   "settings.patcher.resolvedPath": "Patcher location",
   "settings.patcher.strategiesTitle": "Installation methods",
   "settings.patcher.strategiesHint": "Strategies are tried in order until one succeeds:",
+  "settings.patcher.installedTitle": "Mods you already installed",
+  "settings.patcher.askInstalled": "Ask before adding a mod twice",
+  "settings.patcher.askInstalledHint":
+    "If a mod seems to be in your game already, for example because you installed it yourself, ask before installing it again. When this is off, such mods are installed without asking, and their changes can end up in your game twice.",
   "settings.patcher.customTitle": "Custom patcher",
   "settings.patcher.customHint": "Point to your own HoloPatcher/TSLPatcher executable to override the bundled engine.",
   "settings.patcher.customLabel": "Patcher executable",

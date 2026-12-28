@@ -233,6 +233,17 @@ test("7-Zip path can be saved and cleared without overwriting other settings", a
   await expect(page.getByRole("status")).toContainText("7-Zip was not found");
 });
 
+test("asking before adding a mod twice can be switched off", async ({ page }) => {
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Patcher", exact: true }).click();
+  const ask = page.getByRole("switch", { name: "Ask before adding a mod twice", exact: true });
+  await expect(ask).toBeChecked();
+  const saved = page.waitForRequest(r => r.url().endsWith("/api/settings") && r.method() === "POST");
+  await ask.click();
+  expect((await saved).postDataJSON()).toMatchObject({ ask_if_installed: false, download_dir: "C:\\Downloads" });
+  await expect(ask).not.toBeChecked();
+});
+
 test("mod details do not duplicate guide instructions", async ({ page }) => {
   await page.getByRole("button", { name: /1 Community Patch Pending/ }).click();
   await expect(page.getByText("Install the TPC version.", { exact: true })).toHaveCount(1);

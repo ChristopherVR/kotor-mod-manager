@@ -93,6 +93,8 @@ export interface Settings {
   seven_zip_path: string;
   nexus_api_key: string;
   preferred_resolution: string;
+  /** Ask before patching in a mod that seems to be in the game already. */
+  ask_if_installed: boolean;
 }
 
 export interface NexusValidation {
