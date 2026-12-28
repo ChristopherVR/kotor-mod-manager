@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.31.0] - 2026-12-28
+
+### Features
+
+- Spot mods you already installed yourself, so they are not added twice
+
+### Bug Fixes
+
+- A mod no longer fails at random when the app starts for the first time
 ## [0.30.1] - 2026-12-28
 
 ### Bug Fixes
