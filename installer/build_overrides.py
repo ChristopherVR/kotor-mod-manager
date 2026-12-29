@@ -82,11 +82,46 @@ K1_CUTSCENES_REMASTERED = {
 }
 
 
-# ---------------------------------------------------------------------------
-# KOTOR 1 Spoiler-Free build
-# ---------------------------------------------------------------------------
-# Each value is a dict of Directives field names -> verified value, plus the
-# optional pseudo-field "note" (free text shown to the player, never acted on).
+# The two guides use different downloads for Juhani. Both have this option,
+# which leaves her head to Juhani Real Cathar Head.
+K1_JUHANI = {
+    "layer": LAYER_CLOTHING,
+    "namespace_preferences": ["Body and lightsaber"],
+    "requires_patch": True,
+}
+
+K1_COMPANIONS = {
+    "1213": {"layer": LAYER_PC, "download_variant": ["v2"],
+             "file_except": ["Version1Looks", "V1 Looks"]},
+    "702": {"layer": LAYER_COMPANION},
+
+    # "Delete before moving" means leave the portrait in the download.
+    # Clear the parsed deletion so an earlier mod's portrait stays in Override.
+    "1001": {"layer": LAYER_COMPANION, "pre_install_delete": [],
+             "file_except": ["PO_phk47.tga"]},
+    "1894": {"layer": LAYER_COMPANION, "pre_install_delete": [],
+             "file_except": ["po_pt3m33.tga"]},
+    "1133": {"layer": LAYER_COMPANION, "pre_install_delete": [],
+             "download_only": ["Carth Onasi (new clothes).rar"],
+             "download_ignore": ["Carth Onasi.rar", "Vurt"],
+             "file_except": ["PO_pcarth3.tga"]},
+    "2031": {"layer": LAYER_COMPANION, "pre_install_delete": [],
+             "download_only": ["ZaalbarHD.rar"],
+             "download_ignore": ["Vurt", "Visual Resurgence"],
+             "file_except": ["po_pzaalbar3.tga"]},
+
+    # HD Canderous Ordo and its linked patch supply the body and clothes.
+    # Quanon supplies only the head. The same split applies to Jolee and Fen.
+    "1123": {"layer": LAYER_COMPANION, "requires_patch": True,
+             "download_only": ["Canderous OrdoHD (new clothes).rar"],
+             "download_ignore": ["Canderous Ordo.rar", "Vurt"]},
+    "941": {"layer": LAYER_COMPANION, "requires": ["1123"],
+            "file_only": ["P_CandH01.tga"]},
+    "1935": {"layer": LAYER_COMPANION},
+    "guide:fen-s-jolee": {"layer": LAYER_COMPANION,
+                          "download_ignore": ["iconic", "recolor"],
+                          "file_only": ["P_joleeh01.tga", "P_joleeh01.txi"]},
+}
 
 # Taris Reskin: only Part 1 and Part 2, and the sky textures must go first. The
 # archive names its folders Taris_Tex_Part1, Taris_Tex_Part2, SithBase and
@@ -124,7 +159,13 @@ K1_REPUBLIC_NEW_SHADE = {
             "the main files and Option 2 are used.",
 }
 
+# ---------------------------------------------------------------------------
+# KOTOR 1 Spoiler-Free build
+# ---------------------------------------------------------------------------
+# Each value is a dict of Directives field names -> verified value, plus the
+# optional pseudo-field "note" (free text shown to the player, never acted on).
 K1_SPOILERFREE: dict[str, dict] = {
+    **K1_COMPANIONS,
 
     # -- Layer 0: dialogue and bugfix groundwork ---------------------------
 
@@ -290,7 +331,6 @@ K1_SPOILERFREE: dict[str, dict] = {
     "2164": {"layer": LAYER_ANTAGONIST},
     "1962": {"layer": LAYER_ANTAGONIST},
     "guide:random-hd-ui-elements": {"layer": LAYER_UI_COSMETIC},
-    "1213": {"layer": LAYER_PC, "download_variant": ["v2"], "file_except": ["V1 Looks"]},
 
     # -- Layer 6: clothing --------------------------------------------------
 
@@ -302,8 +342,7 @@ K1_SPOILERFREE: dict[str, dict] = {
         "rename_copies": [("N_CommM0801", "N_CommM08.tga")],
     },
 
-    "guide:jao": {"layer": LAYER_CLOTHING, "requires_patch": True},
-    "702": {"layer": LAYER_NPC},
+    "guide:jao": K1_JUHANI,
 
     # [50] K1CP-compatible option. The Uthar/Yuthura alternate outfits are an
     # optional extra re-run the guide leaves to taste, so it is not automated.
@@ -343,7 +382,6 @@ K1_SPOILERFREE: dict[str, dict] = {
 
     # -- Layer 8: companions and props -------------------------------------
 
-    "1001": {"layer": LAYER_COMPANION, "pre_install_delete": ["PO_phk47.tga"]},
     "2442": {"layer": LAYER_NPC},
     "2277": {"layer": LAYER_NPC, "download_only": ["Kiosk HD 15.03.2024"],
              "requires_patch": True},
@@ -374,33 +412,8 @@ K1_SPOILERFREE: dict[str, dict] = {
 
     "2801": {"layer": LAYER_NPC},
     "2806": {"layer": LAYER_NPC},
-    "1894": {"layer": LAYER_NPC, "pre_install_delete": ["po_pt3m33.tga"]},
     "2056": {"layer": LAYER_NPC},
     "2559": {"layer": LAYER_NPC},
-
-    # [75] The "new clothes" download only - the other version changes the head.
-    "1133": {
-        "layer": LAYER_COMPANION,
-        "download_only": ["Carth Onasi (new clothes)"],
-        "pre_install_delete": ["PO_pcarth3.tga"],
-    },
-
-    # [76] "new clothes" version plus its patch; the head comes from entry 77.
-    "1123": {"layer": LAYER_COMPANION, "download_only": ["new clothes"],
-             "requires_patch": True},
-
-    # [77] Only the head texture, so it does not undo entry 76's clothing.
-    "941": {"layer": LAYER_COMPANION, "requires": ["1123"],
-            "file_only": ["P_CandH01.tga"]},
-
-    "1935": {"layer": LAYER_COMPANION},
-    "guide:fen-s-jolee": {"layer": LAYER_COMPANION,
-                 "download_ignore": ["iconic", "recolor"],
-                 "file_only": ["P_joleeh01.tga", "P_joleeh01.txi"]},
-
-    "2031": {"layer": LAYER_COMPANION,
-             "download_ignore": ["Vurt", "Visual Resurgence"],
-             "pre_install_delete": ["po_pzaalbar3.tga"]},
 
     "2808": {"layer": LAYER_CLOTHING, "requires": ["1258"], "prefer_compatible": True},
     "1262": {"layer": LAYER_UI_COSMETIC},
@@ -592,7 +605,9 @@ K1_SPOILERFREE: dict[str, dict] = {
                   "note": "Install the base mod, then copy the patch file to Override."},
     "2792": {"layer": LAYER_CONTENT},
     "guide:hsi": {"layer": LAYER_CONTENT},
-    "guide:bdb": {"layer": LAYER_CONTENT},
+    # The spoiler-free download labels Regular "USE THIS ONE" and both
+    # alternatives "DO NOT USE". The other options can break the story.
+    "guide:bdb": {"layer": LAYER_CONTENT, "namespace_preferences": ["Regular"]},
     "1404": {"layer": LAYER_CONTENT},
     "guide:bendak-bounty-non-darkside-option": {"layer": LAYER_CONTENT,
                   "note": "English only. A single loose file - copy it straight to Override."},
@@ -775,11 +790,15 @@ K1_SPOILERFREE_NOTES = {
 }
 
 
-# The full build has few curated rules yet: the program file patches, which are
-# the same steps as in the spoiler-free build (entries 186 and 188 here), the
-# two cutscene packs (entries 196 and 197 here) and the Republic soldier mods.
-# It installs in page order, so the layers in shared rules are not used for it.
+# The full build installs in page order, so it ignores layers in shared rules.
 K1_FULL = {
+    **K1_COMPANIONS,
+    "1669": K1_JUHANI,
+    "1909": {"download_only": ["Random HD UI Elements.zip"], "download_ignore": ["T3M4 Request"]},
+    # The Light archive calls the optional player portrait folder "PCs".
+    "1929": {"download_only": ["Stylized_Portraits_KOTOR_Light.7z"],
+             "download_ignore": ["Stylized Portraits by Tinman888.zip"],
+             "file_except": ["PCs", "PC"]},
     "guide:taris-reskin": K1_TARIS_RESKIN,
     "guide:4gb-patcher": {"tool_step": "laa"},
     "1180": K1_REPUBLIC_SOLDIER_FIX,

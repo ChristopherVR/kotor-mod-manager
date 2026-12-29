@@ -98,14 +98,35 @@ HQ Blasters has partial non-English support (some text blanks in other languages
 |-----|----------------------------------|
 | Ultimate Taris | LSI_win01.tpc, LSI_box01.tpc |
 | Ultimate Unknown World | LUN_blst01.tpc, LUN_blst02.tpc |
-| HD Astromech Droids | po_pt3m33.tga |
-| Quanon's HK-47 | PO_phk47.tga |
-| HD Carth Onasi | PO_pcarth3.tga |
-| Zaalbar HD | po_pzaalbar3.tga |
 | Kebla Yurt HD | N_CommF02.tga, N_CommF02.txi |
 | Male NPC Clothing | n_commm07.tga, N_CommMD01.tga, N_CommM08.tga (then duplicate and rename N_CommM0801.tga as N_CommM08.tga) |
 | HD Grenades & Mines | ii_trapkit files |
 | HQ Cockpit Skyboxes | m36aa_01_lm0.tga through m36aa_01_lm2.tga |
+
+---
+
+### K1 Companion Appearance
+
+Both builds skip these files in the downloads. Leave any copies already in the game's Override folder alone.
+
+| Mod | Files to leave out |
+|-----|--------------------|
+| HD Astromech Droids | po_pt3m33.tga |
+| Quanon's HK-47 | PO_phk47.tga |
+| HD Carth Onasi (new clothes) | PO_pcarth3.tga |
+| Zaalbar HD (ZaalbarHD.rar) | po_pzaalbar3.tga |
+
+For companions with separate clothing and head mods, install them in this order:
+
+| Companion | Body and clothing | Head |
+|-----------|-------------------|------|
+| Jolee | Jolee Bindo HD | Fen's Jolee (default): only `P_joleeh01.tga` and `P_joleeh01.txi` |
+| Canderous | HD Canderous Ordo (new clothes), then its patch | Quanon's Canderous Ordo: only `P_CandH01.tga` |
+| Juhani | Juhani Appearance Overhaul (Body and lightsaber), then its patch | Juhani Real Cathar Head |
+
+For party portraits, use HD NPC Portraits V2 without `Version1Looks`. In the Full build, skip the T3-M4 request in Random HD UI Elements. If using Stylized Portraits, install only the `NPCs` folder from the Light download to keep your own character's portrait.
+
+To repair Jolee or Canderous after an earlier install, open **Builds**, choose the same build and click **Select none**. Tick both mods for that companion, even if marked installed. If portraits also changed, tick the portrait mods you used, including Random HD UI Elements for the party selection screen. Click **Install** to apply them in build order.
 
 ---
 

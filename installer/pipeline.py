@@ -802,9 +802,12 @@ class Pipeline:
         # Honour the guide's download filters on cache reuse too - an old cache
         # may hold every variant of a submission (e.g. HQ Skyboxes' per-mod
         # editions) when the guide wants just one.
-        if len(cached) > 1:
+        if cached and (keep or pm.build_mod.directives.download_ignore or pm.build_mod.patch_urls):
             patches = [c for c in cached if c.parent != dest_dir]
-            cached = self._filter_cached([c for c in cached if c not in patches], pm.build_mod) + patches
+            main = self._filter_cached([c for c in cached if c.parent == dest_dir], pm.build_mod)
+            # An old download may contain only an excluded version. Fetch the
+            # right one before installing any of its linked patches.
+            cached = main + patches if main else []
         return cached
 
     def _ask_variant(self, pm: PipelineMod, variants: list[dict]) -> "dict | None":
@@ -1603,7 +1606,7 @@ class Pipeline:
                           f"to download it)", "muted")
                 continue
             out.append(c)
-        return out or cached
+        return out
 
     def _migrate_encoded_cache_names(self, dest_dir: Path) -> None:
         """
@@ -1819,6 +1822,13 @@ class Pipeline:
                     self._log(f"  Method: {plan.method.name}", "muted")
                 self._install_progress(pm, (i - 1) / total, f"{plan.method.name} ({i}/{total})")
                 self._prepare(pm, plan)
+                if (dirs.only_named_files and not dirs.no_overwrite
+                        and plan.method in (InstallMethod.OVERRIDE_COPY, InstallMethod.DIRECT_COPY,
+                                            InstallMethod.MULTIPLE) and not loose_mappings(plan)):
+                    if i == total and not any_succeeded:
+                        raise InstallError("Could not find any of these files in the download: "
+                                           + ", ".join(dirs.file_only))
+                    continue
                 pre = self._pre_install_snapshot(plan, pm)
                 pm.patches, pm.inside = [], []
                 try:
@@ -3271,9 +3281,16 @@ class Pipeline:
         from installer import mod_manager
         if self._is_baked(plan):
             return {"baked": True, "before": mod_manager.snapshot_targets(self._game_path)}
-        mappings = loose_mappings(plan)
+        # Record the spelling the installer will write. On Linux a replacement
+        # keeps the original's case, even if its archive uses a different one.
         resolver = CaseResolver(self._game_path)
-        pre_existing = {rel for (rel, _src) in mappings if resolver.resolve(rel).exists()}
+        mappings, pre_existing = [], set()
+        for rel, src in loose_mappings(plan):
+            dest = resolver.resolve(rel)
+            rel = dest.relative_to(self._game_path).as_posix()
+            mappings.append((rel, src))
+            if dest.exists():
+                pre_existing.add(rel)
         displaced = {}
         try:
             displaced = mod_manager.keep_displaced(
