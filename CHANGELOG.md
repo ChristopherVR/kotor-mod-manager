@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.32.2] - 2026-12-29
+
+### Bug Fixes
+
+- Keep the right outfits and portraits for Jolee and other KOTOR 1 companions (#163)
 ## [0.32.1] - 2026-12-28
 
 ### Miscellaneous
