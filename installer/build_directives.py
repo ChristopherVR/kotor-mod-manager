@@ -211,6 +211,11 @@ class Directives:
     tool_step: str = ""
     raw: str = ""
 
+    @property
+    def only_named_files(self) -> bool:
+        """The guide lists individual files, with no folders or patterns."""
+        return bool(self.file_only) and all(_FILENAME_RE.fullmatch(e) for e in self.file_only)
+
     def is_empty(self) -> bool:
         return not any([
             self.namespace_preferences, self.prefer_compatible, self.player_choice,
@@ -812,7 +817,7 @@ def _path_matches(rel_path: str, entry: str) -> bool:
         return fname.rsplit(".", 1)[0] == e[:-2]
     if e.endswith("*"):
         return fname.startswith(e[:-1])
-    return e == fname or e in parts
+    return e == fname or (e in parts[:-1] and not _FILENAME_RE.fullmatch(e))
 
 
 def select_paths(rel_paths: list[str], dirs: "Directives") -> tuple[list[str], list[str]]:
@@ -820,9 +825,9 @@ def select_paths(rel_paths: list[str], dirs: "Directives") -> tuple[list[str], l
     Apply the build guide's file-selection directives to a list of relative
     paths. Returns (kept, dropped).
 
-    Safety: if 'only' filters would drop EVERYTHING (e.g. the instruction names
-    a folder our extraction flattened away), we keep all files rather than
-    install nothing, leaving the existing copy-everything behaviour intact.
+    A folder can disappear when an archive is unpacked. Keep the fallback for
+    those selections. Exact filenames still apply to every component, even
+    when one contains only unwanted clothes or portraits.
     """
     if not dirs.file_only and not dirs.file_except:
         return list(rel_paths), []
@@ -835,7 +840,7 @@ def select_paths(rel_paths: list[str], dirs: "Directives") -> tuple[list[str], l
             dropped.append(rp)
             continue
         kept.append(rp)
-    if dirs.file_only and not kept:
+    if dirs.file_only and not kept and not dirs.only_named_files:
         return list(rel_paths), []
     return kept, dropped
 

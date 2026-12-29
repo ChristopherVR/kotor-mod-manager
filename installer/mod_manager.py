@@ -430,14 +430,17 @@ def _fold_into(keeper: InstalledMod, other: InstalledMod) -> None:
     """Move everything `other` deployed onto `keeper` (same name, kind, state).
     The newer record wins for a file both list, since it wrote last."""
     keeper.load_order = max(keeper.load_order, other.load_order)
-    files = {f.rel_path: f for f in keeper.deployed_files}
-    for f in other.deployed_files:
-        old = files.get(f.rel_path)
+    # A patch can spell the same texture differently from the base download.
+    # Merge old duplicates too, so only the last copy is tracked on uninstall.
+    files = {}
+    for f in [*keeper.deployed_files, *other.deployed_files]:
+        key = f.rel_path.lower()
+        old = files.get(key)
         if old is not None:
             # Keep the memory of a displaced original from the first install.
             f.overwrote = f.overwrote or old.overwrote
             f.backup_rel = f.backup_rel or old.backup_rel
-        files[f.rel_path] = f
+        files[key] = f
     keeper.deployed_files = list(files.values())
     if other.deploy_kind != keeper.deploy_kind:
         # A patcher part and a loose-file part of the same mod. The patcher

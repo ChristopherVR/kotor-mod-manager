@@ -107,22 +107,24 @@ def download_name_excluded(filename: str, ignore_names: list[str]) -> bool:
     """
     Whether a filename should be skipped because it matches a build guide
     "do not download X" instruction. Handles extension-only entries (e.g.
-    ".tga" skips any .tga file) and quoted name fragments.
+    ".tga" skips any .tga file), named archives and quoted name fragments.
     Empty ignore_names means "exclude nothing".
     """
     if not ignore_names:
         return False
     fn = filename.lower()
 
-    def norm(s: str) -> str:
-        return re.sub(r"[^a-z0-9]", "", s.lower())
-
-    fn_norm = norm(fn.rsplit(".", 1)[0] if "." in fn else fn)
+    fn_norm = _norm_stem(fn)
     for ign in ignore_names:
         il = ign.lower().strip()
         if il.startswith(".") and fn.endswith(il):
             return True
-        ign_norm = norm(ign.rsplit(".", 1)[0] if "." in ign else ign)
+        ign_norm = _norm_stem(il)
+        # Skipping "Carth Onasi.rar" must still allow "Carth Onasi (new clothes).rar".
+        if il.endswith(_ARCHIVE_SUFFIXES):
+            if ign_norm and fn_norm == ign_norm:
+                return True
+            continue
         if ign_norm and fn_norm and (ign_norm in fn_norm or fn_norm in ign_norm):
             return True
     return False
