@@ -2189,11 +2189,21 @@ class Pipeline:
         if len(plan.tlk_variants) < 2:
             return
         names = [label for label, _ in plan.tlk_variants]
-        picked = match_option_index(names, dirs, pm.build_mod.option_hint)
-        if picked is None and self._is_players_own(pm.build_mod):
-            picked = self._pick(pm, "which version?",
-                                "This mod has several versions of the game's text. Pick the one "
-                                "you want. If you close this, the first one is used.", names)
+        best = match_option_index(names, dirs, pm.build_mod.option_hint)
+        if best is None:
+            best = patch_options.recommended(names, dirs.raw)
+        picked = best
+        if dirs.player_choice or (best is None and self._is_players_own(pm.build_mod)):
+            order = [best or 0, *(i for i in range(len(names)) if i != (best or 0))]
+            labels = [names[i] for i in order]
+            why = "If you close this, the first one is used."
+            if best is not None:
+                labels[0] += " - recommended"
+                why = ("The first one is what the build guide recommends, and is used if you "
+                       "close this.")
+            at = self._pick(pm, "which version?", "This mod has several versions of the game's "
+                            f"text. Pick the one you want. {why}", labels)
+            picked = order[at or 0]
         plan.tlk_variants = [plan.tlk_variants[picked or 0]]
 
     # Which patcher options to run --------------------------------------------------
@@ -2223,6 +2233,10 @@ class Pipeline:
                 d = copy.copy(dirs)
                 d.prefer_compatible, d.namespace_preferences = False, [name]
                 at = find(d) if name else 0
+                if at is None:      # "K1CP" in the guide, "KOTOR 1 Community Patch" in the mod
+                    same = [i for i, ns in enumerate(options)
+                            if mod_matching.words(name) == mod_matching.words(ns.name) != set()]
+                    at = same[0] if len(same) == 1 else None
                 if at is None:
                     self._log(f"    This mod has no option called '{name}', so that step was "
                               f"left out.", "warning")
@@ -2231,23 +2245,43 @@ class Pipeline:
             if runs:
                 return runs
 
-        addons = [i for i, ns in enumerate(options) if patch_options.is_addon(ns.name)]
-        main = [i for i in range(len(options)) if i not in addons]
+        usable = [i for i, ns in enumerate(options) if not patch_options.is_uninstall(ns.name)]
+        addons = [i for i in usable
+                  if patch_options.is_addon(options[i].name, options[i].description)]
+        main = [i for i in usable if i not in addons]
         if not main:
-            main, addons = list(range(len(options))), []
+            main, addons = usable or list(range(len(options))), []
 
-        best = find(dirs, hint)
+        def by_name(advice):
+            return advice([options[i].name for i in main], dirs.raw)
+
+        rule = build_overrides.lookup(pm.build_mod.build_key, pm.build_mod.file_id)
+        named = find(dirs, hint)
+        if named in addons and rule.get("namespace_preferences") and rule.get("multi_run") is False:
+            self._log(f"    Option: only {options[named].name}, as the build guide says", "muted")
+            return [named]
+        best = named if named in main else None
         if best is None:
-            best = patch_options.recommended([ns.name for ns in options], dirs.raw)
-        runs = []
-        if best in addons:      # goes on top of the main option, never instead of it
-            runs, best = [best], None
+            at = by_name(patch_options.recommended)
+            best = None if at is None else main[at]
+        # Asked when the guide leaves it to the player, in so many words or by
+        # offering another option to those who like it better. A rule checked by
+        # hand can say that a pick is settled, because other mods build on it.
+        choice = dirs.player_choice
+        if rule.get("player_choice") is not False:
+            both, usual = by_name(patch_options.offered)
+            choice = choice or both
+            if usual is not None:
+                best = main[usual]
+        screen = patch_options.for_screen([options[i].name for i in main], self._screen_resolution)
 
         if len(main) == 1:
             first = main[0]
-        elif best is None and (dirs.multi_run or runs) and not dirs.player_choice:
+        elif screen is not None:
+            first = main[screen]
+        elif best is None and (dirs.multi_run or named in addons) and not choice:
             first = main[0]     # "install the main option, then ..."
-        elif ask and (best is None or dirs.player_choice):
+        elif ask and (best is None or choice):
             first = self._pick_option(pm, plan, main, best)
         else:
             first = main[0] if best is None else best
@@ -2255,21 +2289,83 @@ class Pipeline:
         # fails on its own. A version made for the community patch is not one.
         for_patch = dirs.prefer_compatible and best is not None and any(
             t in options[best].name.lower() for t in _COMPAT_TOKENS)
-        if dirs.multi_run and best == first != main[0] and not for_patch \
-                and not dirs.player_choice:
+        runs = []
+        if dirs.multi_run and best == first != main[0] and not for_patch and not choice:
             self._log(f"    Build guide: installing the main option first, then "
                       f"re-running for '{options[first].name}'.", "muted")
-            first, runs = main[0], [first, *runs]
+            first, runs = main[0], [first]
 
-        for i in addons:
-            if i not in runs and ask and (dirs.multi_run or self._is_players_own(pm.build_mod)) \
-                    and self._wants_addon(pm, options[i], dirs):
+        served: set[str] = set()    # one mod can have extras in several versions
+        taste: dict[int, str] = {}
+        for i in sorted(addons, key=lambda i: i != named):
+            takes = self._takes_addon(pm, options[i], dirs, ask, i == named, served)
+            if takes is True:
                 runs.append(i)
+            elif takes:
+                taste[i] = takes
+        runs = sorted(runs + self._pick_extras(pm, plan, taste))
         out = [first, *(i for i in runs if i != first)]
         self._log(f"    Option: {', then '.join(options[i].name for i in out)}", "muted")
         left = [options[i].name for i in addons if i not in out]
         if left and ask:
-            self._log(f"    Not needed for your mods: {', '.join(left)}", "muted")
+            self._log(f"    Not added: {', '.join(left)}", "muted")
+        return out
+
+    def _takes_addon(self, pm: PipelineMod, option, dirs, ask: bool, named: bool,
+                     served: "set[str]") -> "bool | str":
+        """Whether to run an option that goes on top of the main one, or "ask" or
+        "suggest" when that is for the player to say. `named`: it is the one the
+        guide's instructions point at."""
+        if not ask:
+            return named
+        own = self._is_players_own(pm.build_mod)
+        if patch_options.is_patch(option.name, option.description):
+            if dirs.multi_run or own:
+                return self._wants_addon(pm, option, dirs) or (
+                    named and patch_options.recommended([option.name], dirs.raw) == 0)
+            return named
+        if self._follows_choice(pm, option, dirs)[0]:
+            return True
+        other = self._extra_for(pm, option) if dirs.multi_run or own else ""
+        if other:
+            new = other not in served
+            served.add(other)
+            return new
+        advice = patch_options.extra_advice(option.name, dirs.raw)
+        return True if advice == "add" else advice or ("ask" if own else False)
+
+    def _pick_extras(self, pm: PipelineMod, plan: InstallPlan, taste: "dict[int, str]") -> list[int]:
+        """Ask which optional extras to add: one question, repeated only while the
+        player keeps adding. One the guide recommends is added unless they say no."""
+        if not taste:
+            return []
+        memo = (pm.build_mod.file_id, "extras", patch_guard.fingerprint(
+            plan.namespaces[min(taste)].ini_path))
+        if memo in self._options_picked:
+            return self._options_picked[memo]       # a retry does not ask again
+        out: list[int] = []
+        left = sorted(i for i, advice in taste.items() if advice == "ask")
+
+        def about(among: list[int]) -> str:
+            return "".join(f"\n\n{plan.namespaces[i].name}: {plan.namespaces[i].description}"
+                           for i in among if plan.namespaces[i].description)
+        for i in sorted(set(taste) - set(left)):
+            answer = self._pick(pm, "add this optional extra?",
+                                f"The build guide recommends {plan.namespaces[i].name}. It is "
+                                f"added if you close this.{about([i])}",
+                                ["Yes, add it - recommended", "No, leave it out"])
+            if answer != 1:
+                out.append(i)
+        while left:
+            none = "No, nothing else" if out else "No extras"
+            answer = self._pick(pm, "add an optional extra?",
+                                "The mod itself is installed either way. Pick an extra to add "
+                                f"it. If you close this, nothing more is added.{about(left)}",
+                                [none, *_unique([plan.namespaces[i].name for i in left])])
+            if not answer:
+                break
+            out.append(left.pop(answer - 1))
+        self._options_picked[memo] = out
         return out
 
     def _pick_option(self, pm: PipelineMod, plan: InstallPlan, among: list[int],
@@ -2303,24 +2399,55 @@ class Pipeline:
                     out[o.build_mod.name] = o.options_run
         return list(out.items())
 
+    def _follows_choice(self, pm: PipelineMod, option, dirs) -> "tuple[bool, str, set[str]]":
+        """
+        Whether an add-on is for an option picked in another mod ("100% Brown
+        Compatibility Patch"). Also gives a mod it depends on whose pick is not
+        known, and the mods it mentions where something else was picked.
+        """
+        subjects = patch_options.addon_subjects(option.name)
+        about = f"{dirs.raw} {option.name}. {option.description}"
+        unknown, settled = "", set()
+        for name, chosen in self._other_choices(pm):
+            mentioned = patch_options.mentions(about, name)
+            if chosen is None:
+                unknown = name if mentioned else unknown
+                continue
+            for s in subjects:
+                if (mentioned or patch_options.mentions(dirs.raw, f"{s} option")) \
+                        and patch_options.same_choice([s], chosen) is not None:
+                    return True, "", set()
+            if chosen and mentioned:
+                settled.add(name)
+        return False, unknown, settled
+
+    def _extra_for(self, pm: PipelineMod, option) -> str:
+        """The player's mod that an optional extra is made for, or ""."""
+        for subject in patch_options.addon_subjects(option.name):
+            words = mod_matching.words(subject)
+            for m in self._present_mods(pm):
+                name = mod_matching.words(m.name)
+                if (len(name) > 1 and name <= words) or (
+                        words & mod_matching.words(m.author) and mod_matching.find(subject, [m])):
+                    return m.name
+        return ""
+
     def _wants_addon(self, pm: PipelineMod, option, dirs) -> bool:
         """
-        Whether an add-on option fits the player's other mods: it is for one of
-        them, or for the option picked in one ("100% Brown Compatibility Patch").
-        When that was picked before the app kept track, only the player knows.
+        Whether a patch fits the player's other mods: it is for one of them, or for
+        the option picked in one. When that was picked before the app kept track,
+        only the player knows.
         """
-        subject = patch_options.addon_subject(option.name)
-        about = f"{dirs.raw} {option.name}. {option.description}"
-        unknown = ""
-        for name, chosen in self._other_choices(pm):
-            if not patch_options.mentions(about, name):
-                continue
-            if chosen is None:
-                unknown = name
-            elif patch_options.same_choice([subject], chosen) is not None:
-                return True
-        if mod_matching.find(subject, self._present_mods(pm)):
+        follows, unknown, settled = self._follows_choice(pm, option, dirs)
+        if follows:
             return True
+        for subject in patch_options.addon_subjects(option.name):
+            # A patch for "Some Mod's Red Version" is not for a player who picked blue.
+            others = [m for m in self._present_mods(pm) if not (
+                m.name in settled and mod_matching.words(m.name) < mod_matching.words(subject))]
+            if mod_matching.find(mod_matching.patch_subject(option.name) if "/" not in option.name
+                                 else subject, others):
+                return True
         if not unknown:
             return False
         yes = f"Yes, add {option.name}"

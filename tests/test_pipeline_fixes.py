@@ -381,9 +381,11 @@ def test_leftover_versions_in_the_cache_are_asked_about_once(tmp_path):
 # Guide-driven two-step installs (main option, then add-on)
 # ---------------------------------------------------------------------------
 
-def test_holopatcher_multi_run_installs_main_first(tmp_path):
+@pytest.mark.parametrize("wanted,expected", [(True, [0, 1]), (False, [0])])
+def test_holopatcher_multi_run_installs_main_first(tmp_path, wanted, expected):
     """"Re-run the installer after installing the main option and also
-    install the X option" must run the patcher twice: main then option."""
+    install the X option" must run the patcher twice for a player who would like
+    X: main then option. Nobody gets X without saying so."""
     import installer.pipeline as plmod
     from installer.detector import NamespaceOption
 
@@ -414,11 +416,12 @@ def test_holopatcher_multi_run_installs_main_first(tmp_path):
         lambda exe, game, td_, idx, cb=None, **kw: runs.append(idx)
     try:
         p = _pipeline(tmp_path, [mod])
+        p.confirm = lambda title, body, options: options[1] if wanted else ""
         p._install_one(p.mods[0], plan)
     finally:
         plmod.run_holopatcher = real
 
-    assert runs == [0, 1], f"expected main install then option, got {runs}"
+    assert runs == expected, f"expected {expected}, got {runs}"
 
 
 # ---------------------------------------------------------------------------
