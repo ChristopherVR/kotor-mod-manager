@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.32.3] - 2026-12-30
+
+### Bug Fixes
+
+- Ask which version you want whenever the build guide offers one, like Senni Vek's Ambush or Restoration (#165)
 ## [0.32.2] - 2026-12-29
 
 ### Bug Fixes
