@@ -274,9 +274,17 @@ def _split_sentences(text: str) -> list[str]:
     return [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if s.strip()]
 
 
+# "If you'd like it plain": a condition only the player can answer.
+_TASTE = (r"\b(?:if|unless) you(?:'d| would| do not| don't)?(?: also| really| still)? "
+          r"(?:like|prefer|want|wish|rather)\b|\bif (?:desired|preferred)\b"
+          r"|\b(?:your|personal) (?:own )?preference\b")
+TASTE_RE = re.compile(_TASTE, re.I)
 _PLAYER_CHOICE_RE = re.compile(
-    r"(?<!if )\byou(?:'d| would) like to use\b|\b(?:is|to|;|,) your (?:own )?(?:choice|preference)\b"
-    r"|\bentirely up to you\b|\byour (?:desired|preferred) (?:install|option|version)\b", re.I)
+    r"(?<!if )\byou(?:'d| would) like to use\b|\b(?:is|to|of|it's|;|,) your (?:own )?(?:choice|preference)\b"
+    r"|\b(?:is|are|entirely) up to you\b|\byour (?:desired|preferred) (?:install|option|version)\b"
+    r"|\bpersonal preference\b"
+    # "but if you'd like it plain, choose B instead", "If you'd like X, install A. Otherwise, B"
+    rf"|(?:{_TASTE})[^.;]*(?:\binstead\b(?! of)|[.;][\"\u201d]?\s+otherwise\b)", re.I)
 _OPTION_NUMBER_RE = re.compile(
     r"\b(?:recommend(?:ed|ation)?|select|choose|use|install|pick)\b[^.;]{0,40}?"
     r"\boptions?\s+(\d{1,2}|[A-H])\b(\s*(?:,|/|&|or\b|and\b)\s*(?:\d{1,2}|[A-H])\b)?", re.I)

@@ -644,3 +644,148 @@ def test_the_switch_is_saved():
     assert server.get_settings()["ask_if_installed"] is True
     server.set_settings(SettingsModel(**{**server.get_settings(), "ask_if_installed": False}))
     assert server.get_settings()["ask_if_installed"] is False
+
+# Choices a guide words as advice (#164) --------------------------------------------------------------
+
+SENNI = [("1", "Senni Vek Restoration"), ("2", "Senni Vek's Ambush")]
+SENNI_GUIDE = ("Installation Instructions For realism I personally recommend the \"Senni Vek's Ambush\" "
+               "install, but if you'd like to remain as close to vanilla as possible, choose the Senni "
+               "Vek Restoration instead.")
+FIRST = "NOTE: You MUST install the main part of my mod before installing this patch!"
+TWILEK = [("Main", "Main Installation"),
+          ("svr", "RC-K1CP/Senni Vek Restoration Compatibility", FIRST),
+          ("sva", "Senni Vek's Ambush Compatibility", FIRST),
+          ("up", "[Optional] Upscaled Textures", FIRST),
+          ("necks", "[Optional] Original Necks", FIRST)]
+TWILEK_GUIDE = (
+    "Installation Instructions Run the installer and install the Main Installation first. Once the main "
+    "install is completed, select the optional upscaled textures install option and install it, if "
+    "desired. If using the original necks option of Ashton Scorpius's Better Twi'lek Males mod, also "
+    "ensure to run the \"[Optional] Original Necks\" install option. Finally, if using the Senni Vek Mod, "
+    "ensure to also re-run the installer and select the compatibility patch for whichever version of "
+    "that mod you've chosen to use (Senni Vek's Ambush or Senni Vek Restoration).")
+NECKS = [("Option 1", "Option A - Slim Necks"), ("Option 2", "Option B - Original Necks")]
+
+
+@pytest.mark.parametrize("answer,installed", [
+    ("Senni Vek Restoration", "Senni Vek Restoration"), ("", "Senni Vek's Ambush"),
+    (None, "Senni Vek's Ambush")])
+def test_a_recommendation_with_an_alternative_is_asked(game, tmp_path, patcher, answer, installed):
+    _, _, asked = _run([_mod(tmp_path, "Senni Vek Mod", SENNI, SENNI_GUIDE)], game, tmp_path, answer)
+    assert _area(game) == [installed]
+    if answer is not None:
+        assert [o for _, o in asked] == [["Senni Vek's Ambush - recommended", "Senni Vek Restoration"]]
+
+
+@pytest.mark.parametrize("picked,patch", [("Senni Vek Restoration", TWILEK[1][1]),
+                                          ("Senni Vek's Ambush - recommended", TWILEK[2][1])])
+def test_a_patch_follows_the_version_picked_and_never_replaces_the_mod(game, tmp_path, patcher, picked, patch):
+    _run([_mod(tmp_path, "Senni Vek Mod", SENNI, SENNI_GUIDE),
+          _mod(tmp_path, "Twi'lek Male NPC Diversity", TWILEK, TWILEK_GUIDE)], game, tmp_path, picked)
+    assert _area(game)[1:] == ["Main Installation", patch]
+
+
+def test_the_patch_is_left_out_without_the_mod_it_is_for(game, tmp_path, patcher):
+    _run([_mod(tmp_path, "Twi'lek Male NPC Diversity", TWILEK, TWILEK_GUIDE)], game, tmp_path, "")
+    assert _area(game) == ["Main Installation"]
+
+
+@pytest.mark.parametrize("picked,expected", [(NECKS[0][1], []), (NECKS[1][1], [TWILEK[4][1]])])
+def test_an_extra_follows_an_option_picked_in_another_mod(game, tmp_path, patcher, picked, expected):
+    guide = "Choose whether to use the slim or original necks; your preference."
+    _run([_mod(tmp_path, "Better Twi'lek Heads", NECKS, guide),
+          _mod(tmp_path, "Twi'lek Male NPC Diversity", TWILEK, TWILEK_GUIDE)], game, tmp_path, picked)
+    assert _area(game)[1:] == ["Main Installation", *expected]
+
+
+@pytest.mark.parametrize("wanted", [[], ["OPTION: Glow"], ["OPTION: Glow", "OPTION: Smoke"]])
+def test_extras_are_one_question_until_the_player_has_enough(game, tmp_path, patcher, wanted):
+    guide = "Install the main option. If you would like more effects, re-run the installer for them."
+    options = [("m", "Main Installation"), ("g", "OPTION: Glow"), ("s", "OPTION: Smoke")]
+    todo = list(wanted)
+    _, _, asked = _run([_mod(tmp_path, "Effects", options, guide)], game, tmp_path,
+                       lambda t, o: todo.pop(0) if todo else o[0])
+    assert _area(game) == ["Main Installation", *wanted]
+    assert len(asked) == min(len(wanted) + 1, 2)
+
+
+@pytest.mark.parametrize("names,guide,expected", [
+    (["Standard", "Standard + Assassin"],
+     "If you would like her to be an assassin, install the \"Standard + Assassin\" option. "
+     "Otherwise, simply install \"Standard.\"", (True, 0)),
+    (["Standard", "No Force Rating"], "First choose your base install option, either Standard or No "
+     "Force Rating.", (True, None)),
+    (["Basic Installation", "Community Patch-Compatible Installation"],
+     "If running the Community Patch, install the Community Patch-Compatible install option; otherwise, "
+     "select Basic.", (False, None)),
+    (["Red Robes", "Blue Robes"], "I recommend Red Robes. Do not use Blue Robes.", (False, None)),
+])
+def test_when_a_guide_offers_more_than_one_option(names, guide, expected):
+    assert patch_options.offered(names, guide) == expected
+
+
+@pytest.mark.parametrize("text,choice", [
+    ("The choice of which version to use is up to you; I recommend A.", True),
+    ("Recommend the version without overlays, but it's personal preference.", True),
+    ("If you don't like the changes, install the latter; otherwise, install the former.", True),
+    ("Apply it after running the main install option of your choice, if using it.", True),
+    ("If you would like her to wear an outfit instead of robes, re-run the patcher.", False),
+    ("If using the Community Patch, install that option; otherwise, select Basic.", False),
+    ("If you want both the fix and the model, download just the second file.", False),
+])
+def test_wording_that_leaves_a_choice_to_the_player(text, choice):
+    assert parse_directives(text).player_choice is choice
+
+
+@pytest.mark.parametrize("name,guide,advice", [
+    ("ADD-ON: Party Item", "Select the default install, not M4-78, then select the \"ADD-ON: Party Item\" "
+     "install option, and install that as well.", "add"),
+    ("Optional - Mines on Dxun", "Recommend running all three options, the main install first.", "add"),
+    ("[Optional] Upscaled Textures", "The use of the upscaled textures or not is your preference, though "
+     "I recommend them.", "suggest"),
+    ("[Optional] Extra Textures", "I recommend NOT re-running the patcher to install the extra textures.", ""),
+    ("OPTION: Hideout Only", "Use the compatible install option.", ""),
+])
+def test_what_the_guide_says_about_an_extra(name, guide, advice):
+    assert patch_options.extra_advice(name, guide) == advice
+
+
+def test_the_guides_short_name_finds_the_patch(game, tmp_path, patcher):
+    options = [("a", "Main Mod Installation"), ("b", "KOTOR 1 Community Patch Compatibility Patch")]
+    _run([_mod(tmp_path, "KOTOR Community Patch", build="k1_spoilerfree", file_id="1258"),
+          _mod(tmp_path, "Voices", options, build="k1_spoilerfree", file_id="1426")], game, tmp_path)
+    assert _area(game) == ["only", *(o[1] for o in options)]
+
+
+@pytest.mark.parametrize("screen,installed", [("1920x1080", "16:9 Display"), ("1024x768", "4:3 Display")])
+def test_an_option_made_for_the_shape_of_the_screen(game, tmp_path, patcher, screen, installed):
+    options = [("a", "4:3 Display"), ("b", "16:9 Display")]
+    _run([_mod(tmp_path, "Ending", options)], game, tmp_path, screen_resolution=screen)
+    assert _area(game) == [installed]
+
+
+def test_an_uninstall_option_is_never_offered(game, tmp_path, patcher):
+    options = [("a", "INSTALL: Blade"), ("b", "UNINSTALL: Blade"), ("c", "Red Blade")]
+    _, _, asked = _run([_mod(tmp_path, "Blade", options)], game, tmp_path, "Red Blade")
+    assert asked[0][1] == ["INSTALL: Blade", "Red Blade"] and _area(game) == ["Red Blade"]
+
+
+@pytest.mark.parametrize("answer,text", [("Corrections only", b"plain"), ("", b"moderated")])
+def test_the_games_text_is_asked_about_when_it_is_up_to_the_player(game, tmp_path, answer, text):
+    guide = ("The choice of which version to use is up to you; I recommend PC Response Moderation, but "
+             "if you prefer only bugfixes it is compatible.")
+    mod = _mod(tmp_path, "Dialogue Fixes", guide=guide, files={
+        "Corrections only/dialog.tlk": "plain", "PC Response Moderation version/dialog.tlk": "moderated"})
+    _, _, asked = _run([mod], game, tmp_path, answer)
+    assert (game / "dialog.tlk").read_bytes() == text
+    assert asked[0][1] == ["PC Response Moderation version - recommended", "Corrections only"]
+
+
+@pytest.mark.parametrize("build", ["k1_full", "k1_spoilerfree"])
+def test_a_part_the_guide_wants_alone_is_installed_alone(game, tmp_path, patcher, build):
+    options = [("a", "INSTALL: Lamps Fix"), ("b", "OPTIONAL: Rune Covered Pillars Facing"),
+               ("c", "UNINSTALL: Rune Covered Pillars Facing")]
+    _, _, asked = _run([_mod(tmp_path, "KOTOR Community Patch", build=build, file_id="1258"),
+                        _mod(tmp_path, "Missing Lamps Fix", options, build=build, file_id="1545")],
+                       game, tmp_path, "")
+    assert _area(game) == ["only", options[1][1]] and not asked

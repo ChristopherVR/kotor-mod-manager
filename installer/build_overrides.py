@@ -159,6 +159,15 @@ K1_REPUBLIC_NEW_SHADE = {
             "the main files and Option 2 are used.",
 }
 
+# With K1CP installed, only the pillar facing fix is wanted: K1CP already
+# contains the lighting fix, which is the main option of this mod.
+K1_PILLAR_FIX = {
+    "namespace_preferences": ["pillar facing", "pillar"],
+    "multi_run": False,
+    "multi_run_options": [],
+    "note": "Only the pillar facing fix - K1CP already includes the lighting fix.",
+}
+
 # ---------------------------------------------------------------------------
 # KOTOR 1 Spoiler-Free build
 # ---------------------------------------------------------------------------
@@ -344,16 +353,16 @@ K1_SPOILERFREE: dict[str, dict] = {
 
     "guide:jao": K1_JUHANI,
 
-    # [50] K1CP-compatible option. The Uthar/Yuthura alternate outfits are an
-    # optional extra re-run the guide leaves to taste, so it is not automated.
+    # [50] K1CP-compatible option. The Uthar/Yuthura alternate outfits are
+    # optional extras the guide leaves to taste, so the player is asked.
     "1293": {
         "layer": LAYER_CLOTHING,
         "requires": ["1258"],
         "prefer_compatible": True,
         "multi_run": False,
         "multi_run_options": [],
-        "note": "Optional: re-run for Master Uthar / Yuthura Ban alternate "
-                "outfits if you want them. Not applied automatically.",
+        "note": "Asks if you want the alternate outfits for Master Uthar and "
+                "Yuthura Ban.",
     },
 
     # -- Layer 7: the Jedi robes chain -------------------------------------
@@ -439,7 +448,7 @@ K1_SPOILERFREE: dict[str, dict] = {
                 "Ebon Hawk loads and risk save corruption.",
     },
 
-    # [88] Main option first. The visible-forcefield re-run is optional taste.
+    # [88] Main option first. The visible forcefield is asked about.
     # The resolution folder must match the HQ Cockpit Skyboxes size (Medium),
     # after which five vanilla textures are removed.
     "2068": {
@@ -451,7 +460,7 @@ K1_SPOILERFREE: dict[str, dict] = {
         "file_only": ["Medium"],
         "post_install_delete": ["ebo_yab.tga", "ebo_yaf.tga", "ebo_yal.tga",
                                 "ebo_yar.tga", "ebo_yat.tga"],
-        "note": "Optional: re-run for the visible hangar forcefield. Also apply "
+        "note": "Asks if you want the visible hangar forcefield. Also apply "
                 "the Vurt Ebon Hawk patch if entry 85 is installed.",
     },
 
@@ -616,16 +625,7 @@ K1_SPOILERFREE: dict[str, dict] = {
              "note": "Full / lite / ultra lite is player preference; Full is used."},
     "1747": {"layer": LAYER_CONTENT},
 
-    # [149] With K1CP installed, only the pillar facing fix is wanted - K1CP
-    # already contains the lighting fix.
-    "1545": {
-        "layer": LAYER_LATE,
-        "requires": ["1258"],
-        "namespace_preferences": ["pillar facing", "pillar"],
-        "multi_run": False,
-        "multi_run_options": [],
-        "note": "Only the pillar facing fix - K1CP already includes the lighting fix.",
-    },
+    "1545": {"layer": LAYER_LATE, "requires": ["1258"], **K1_PILLAR_FIX},
 
     # [150] The Ithorian patch applies because Dark Hope's Ithorians HD (64) is
     # in this build.
@@ -794,6 +794,7 @@ K1_SPOILERFREE_NOTES = {
 K1_FULL = {
     **K1_COMPANIONS,
     "1669": K1_JUHANI,
+    "1545": K1_PILLAR_FIX,
     "1909": {"download_only": ["Random HD UI Elements.zip"], "download_ignore": ["T3M4 Request"]},
     # The Light archive calls the optional player portrait folder "PCs".
     "1929": {"download_only": ["Stylized_Portraits_KOTOR_Light.7z"],
