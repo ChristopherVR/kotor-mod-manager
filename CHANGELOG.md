@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.32.6] - 2026-12-31
+
+### Bug Fixes
+
+- Choose red or blue eyes for Darth Malak
 ## [0.32.5] - 2026-12-31
 
 ### Bug Fixes
