@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.32.5] - 2026-12-31
+
+### Bug Fixes
+
+- Choose Ajunta Pall's skin and whether he gets Sith eyes, instead of installing everything
 ## [0.32.4] - 2026-12-31
 
 ### Bug Fixes
