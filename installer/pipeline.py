@@ -27,7 +27,7 @@ from typing import Callable, Optional
 from installer.build_directives import _COMPAT_TOKENS, _path_matches, match_option_index
 from installer.detector import (InstallMethod, InstallPlan, ModFileMapping,
                                 _collect_loose_files, detect, find_tslpatchdata,
-                                folder_choices, use_folder)
+                                _rel_parts, folder_choices, use_folder)
 from installer.extractor import ExtractionError, extract
 from installer.download_paths import adopt_old_folder, download_folder_name
 from installer.installer import InstallError, install
@@ -2128,6 +2128,7 @@ class Pipeline:
             self._drop_patches_for_absent_mods(pm, plan, dirs)
         self._apply_file_selection(plan, dirs)
         self._choose_folders(pm, plan)
+        self._choose_extra_folders(pm, plan, dirs)
         self._apply_renames(plan, dirs)
         skipped = self._apply_no_overwrite(plan, dirs, self._game_path)
         if skipped:
@@ -2172,6 +2173,24 @@ class Pipeline:
                 if picked is None:
                     self._log(f"    {', '.join(choice.names)} hold versions of the same "
                               f"files. Where they clash, {choice.names[-1]} is used.", "muted")
+
+    def _choose_extra_folders(self, pm: PipelineMod, plan: InstallPlan, dirs) -> None:
+        """Ask about the mod's optional folders, and leave out the unwanted ones."""
+        plans = [plan, *plan.sub_plans]
+        for folder in dirs.optional_folders:
+            def inside(p: InstallPlan, m: ModFileMapping) -> bool:
+                return folder.lower() in [d.lower() for d in _rel_parts(m, p.mod_root)[:-1]]
+            if not any(inside(p, m) for p in plans for m in p.file_mappings):
+                continue
+            wanted = self._pick(
+                pm, f"add the optional {folder} folder?",
+                f"The {folder} folder is an optional extra. The mod itself is installed "
+                f"either way. If you close this, it is left out.",
+                ["No, leave it out", "Yes, add it"]) == 1
+            if not wanted:
+                for p in plans:
+                    p.file_mappings = [m for m in p.file_mappings if not inside(p, m)]
+                self._log(f"    Left out the optional {folder} folder.", "muted")
 
     def _follow_choice(self, pm: PipelineMod, names: list[str]) -> "int | None":
         """The one of these that goes with an option picked in a mod this one is for,

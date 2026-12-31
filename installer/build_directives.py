@@ -151,6 +151,9 @@ class Directives:
     # Files to install from folders next to the mod's Override folder, as
     # "Folder/NAME*". Only the Override folder is copied otherwise.
     also_copy: list[str] = field(default_factory=list)
+    # Folders with an optional extra, such as other eyes for a face. The player is
+    # asked about each one, and it is left out unless they want it.
+    optional_folders: list[str] = field(default_factory=list)
     # The bundled patch component must be applied BEFORE the main mod.
     patch_first: bool = False
     # A bundled/linked patch must be installed for the mod to work correctly.
@@ -220,7 +223,8 @@ class Directives:
         return not any([
             self.namespace_preferences, self.prefer_compatible, self.player_choice,
             self.download_only, self.download_ignore,
-            self.file_only, self.file_except, self.also_copy, self.options_without,
+            self.file_only, self.file_except, self.also_copy, self.optional_folders,
+            self.options_without,
             self.patch_first, self.requires_patch, self.multi_run,
             self.manual_notes, self.rename_copies, self.rename_base_copies,
             self.multi_run_options, self.post_install_delete,

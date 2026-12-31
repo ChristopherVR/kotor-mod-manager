@@ -90,6 +90,21 @@ K1_JUHANI = {
     "requires_patch": True,
 }
 
+# Ajunta Pall Unique Appearance: the one mod where the patch runs BEFORE the main
+# files. After it, only one of the two skin folders is wanted. The loose files next
+# to them (appearance.2da, heads.2da...) would undo the patch. The folder names have
+# to be the full ones: "Transparent" matches nothing, and then everything is copied.
+K1_AJUNTA_PALL = {
+    "layer": LAYER_FIXES,
+    "patch_first": True,
+    "player_choice": True,
+    "file_only": ["Transparent Skins", "Non-Transparent Skins"],
+    "file_except": [],
+    "optional_folders": ["Sith Eyes"],
+    "note": "Patch runs first, then only the skin you pick is copied. Files in the "
+            "mod's root folder are skipped.",
+}
+
 K1_COMPANIONS = {
     "1213": {"layer": LAYER_PC, "download_variant": ["v2"],
              "file_except": ["Version1Looks", "V1 Looks"]},
@@ -202,17 +217,8 @@ K1_SPOILERFREE: dict[str, dict] = {
         ],
     },
 
-    # [5] The one mod where the patch runs BEFORE the main files. Only the
-    # Transparent / Non-Transparent texture folders are installed; the loose
-    # files sitting in the main mod folder must not be copied.
-    "824": {
-        "layer": LAYER_FIXES,
-        "patch_first": True,
-        "file_only": ["Transparent", "Non-Transparent"],
-        "file_except": [],
-        "note": "Patch runs first, then only the Transparent/Non-Transparent "
-                "textures are copied. Files in the mod's root folder are skipped.",
-    },
+    # [5]
+    "824": K1_AJUNTA_PALL,
 
     # -- Layer 1: the community patch, master dependency -------------------
 
@@ -793,6 +799,7 @@ K1_SPOILERFREE_NOTES = {
 # The full build installs in page order, so it ignores layers in shared rules.
 K1_FULL = {
     **K1_COMPANIONS,
+    "824": K1_AJUNTA_PALL,
     "1669": K1_JUHANI,
     "1545": K1_PILLAR_FIX,
     "1909": {"download_only": ["Random HD UI Elements.zip"], "download_ignore": ["T3M4 Request"]},
@@ -844,7 +851,7 @@ _SCALAR_FIELDS = {
 # was chosen for one build's set of mods and stays with that build.
 SHARED_FIELDS = frozenset({
     "tool_step", "resolution_companions", "tolerate_patcher_errors",
-    "rename_after", "pre_patch_delete", "no_overwrite", "skip_if",
+    "rename_after", "pre_patch_delete", "no_overwrite", "skip_if", "optional_folders",
 })
 
 
