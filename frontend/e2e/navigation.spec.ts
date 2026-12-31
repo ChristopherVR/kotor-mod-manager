@@ -351,6 +351,37 @@ test("two official builds can be combined into a new one", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Add mod", exact: true })).toBeVisible();
 });
 
+/** Open "New build" while the list of builds is still on its way. */
+async function openNewBuildEarly(page: Page) {
+  await mockOwnBuild(page);
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route("http://127.0.0.1:8756/api/builds", async route => { await held; await route.fallback(); });
+  await page.reload();
+  await expect(page.getByRole("checkbox", { name: "Community Patch", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "New build", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("checkbox")).toHaveCount(0);
+  return { dialog, release };
+}
+
+test("the build on screen is ticked even when the list of builds arrives late", async ({ page }) => {
+  const { dialog, release } = await openNewBuildEarly(page);
+  await dialog.getByLabel("Name", { exact: true }).fill("Early");
+  release();
+  await expect(dialog.getByRole("checkbox", { name: "KOTOR 1 - Full Build" })).toBeChecked();
+  await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue("Early");
+});
+
+test("a late list of builds does not undo the game the player picked", async ({ page }) => {
+  const { dialog, release } = await openNewBuildEarly(page);
+  await dialog.locator("#build-game").selectOption("KOTOR2");
+  release();
+  await expect(dialog.getByRole("checkbox", { name: "KOTOR 2 - Full Build" })).not.toBeChecked();
+  await expect(dialog.locator("#build-game")).toHaveValue("KOTOR2");
+});
+
 test("an own build can be edited and keeps the selection", async ({ page }) => {
   const sent = await mockOwnBuild(page);
   await expect(page.getByRole("button", { name: "Add mod", exact: true })).toHaveCount(0);

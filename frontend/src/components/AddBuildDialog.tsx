@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FileUp, Loader2 } from "lucide-react";
 import { api, errorText, type BuildInfo } from "@/lib/api";
 import { pickFile } from "@/lib/tauri";
@@ -31,15 +31,23 @@ export function AddBuildDialog({ open, onClose, onAdded, addLog, builds, current
   const [sources, setSources] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // Set once the player picks a game or build themselves.
+  const picked = useRef(false);
 
   useEffect(() => {
     if (!open) return;
     setLabel(""); setUrl(""); setBusy(false); setError("");
+    picked.current = false;
+  }, [open]);
+
+  useEffect(() => {
+    // The list of builds can arrive after this opens, so tick the build on
+    // screen then too, but never undo what the player picked.
+    if (!open || picked.current) return;
     setGame(current?.game || "KOTOR1");
     setSources(current && !current.custom ? [current.key] : []);
-    // Only when it opens: later changes must not undo what the player typed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, current?.key]);
 
   const official = builds.filter((b) => !b.custom && b.game === game);
 
@@ -61,8 +69,8 @@ export function AddBuildDialog({ open, onClose, onAdded, addLog, builds, current
   const submit = () => {
     if (!label.trim()) { setError(t("builds.addBuildNoName")); return; }
     // Official order, so the first one ticked is not what decides.
-    const picked = official.filter((b) => sources.includes(b.key)).map((b) => b.key);
-    run(() => api.addBuild(label.trim(), game, url.trim(), picked));
+    const ordered = official.filter((b) => sources.includes(b.key)).map((b) => b.key);
+    run(() => api.addBuild(label.trim(), game, url.trim(), ordered));
   };
 
   const openShared = async () => {
@@ -88,7 +96,7 @@ export function AddBuildDialog({ open, onClose, onAdded, addLog, builds, current
         </div>
         <div className="space-y-1.5">
           <label htmlFor="build-game" className="block text-xs font-medium text-muted-foreground">{t("builds.addBuildGame")}</label>
-          <Select id="build-game" value={game} onChange={(e) => { setGame(e.target.value); setSources([]); }}>
+          <Select id="build-game" value={game} onChange={(e) => { picked.current = true; setGame(e.target.value); setSources([]); }}>
             <option value="KOTOR1">KOTOR 1</option>
             <option value="KOTOR2">KOTOR 2</option>
           </Select>
@@ -99,8 +107,10 @@ export function AddBuildDialog({ open, onClose, onAdded, addLog, builds, current
             <div key={b.key} className="flex items-center gap-2 text-sm">
               <Checkbox
                 checked={sources.includes(b.key)}
-                onCheckedChange={() => setSources((s) =>
-                  s.includes(b.key) ? s.filter((k) => k !== b.key) : [...s, b.key])}
+                onCheckedChange={() => {
+                  picked.current = true;
+                  setSources((s) => s.includes(b.key) ? s.filter((k) => k !== b.key) : [...s, b.key]);
+                }}
                 aria-label={b.label}
               />
               <span>{b.label}</span>
