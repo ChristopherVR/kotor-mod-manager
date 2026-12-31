@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.32.4] - 2026-12-31
+
+### Bug Fixes
+
+- "New build" always starts with the build you are looking at ticked
 ## [0.32.3] - 2026-12-30
 
 ### Bug Fixes
