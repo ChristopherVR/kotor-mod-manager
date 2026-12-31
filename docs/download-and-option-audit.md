@@ -180,7 +180,7 @@ cross-mod compatibility rules rather than interpreting free-form prose alone.
 | KOTOR Dialogue Fixes | Corrections only / PC Response Moderation | Done: the player is asked, with the guide's pick first. |
 | Better Twi'lek Heads (K1/K2) | Slim / original necks | Dependent NPC-diversity patches must follow the same choice. |
 | Ajunta Pall Unique Appearance | Transparent / opaque; optional Sith eyes | Done: the patch runs first, then the player picks the skin and whether to add the Sith eyes. |
-| HD Darth Malak; Ithorians HD | Eye colour / base versus Vurt texture | Some are archive choices and others are folders inside an archive. |
+| HD Darth Malak; Ithorians HD | Eye colour / base versus Vurt texture | Malak is done: the player picks red or blue eyes. For Ithorians, some are archive choices and others are folders inside an archive. |
 | HQ Skyboxes II; HQ Cockpit Skyboxes | Texture size | Unlike screen-resolution movie packs, filenames may use `1k` or folders such as Medium; dependent Yavin files must match. |
 | Taris Rapid Transit; Swoop Platform Model Repair | Full / light variants | Nexus currently defaults to a primary/newest file; explicit alternative selection needs a separate file-choice model. |
 | Senni Vek; Thematic KOTOR 2 Companions; Thematic Sith Lords | Gameplay/namespace options | Done: the player is asked, and patches for these mods follow the answer (see `installer/patch_options.py`). |

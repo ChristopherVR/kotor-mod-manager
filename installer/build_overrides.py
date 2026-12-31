@@ -333,6 +333,7 @@ K1_SPOILERFREE: dict[str, dict] = {
     # CineMalak (entry 41) supplies that texture.
     "980": {
         "layer": LAYER_ANTAGONIST,
+        "player_choice": True,      # red or blue eyes
         "download_ignore": [".tga"],
         "file_except": ["N_DarthMalak01.tga"],
         "note": "N_DarthMalak01.tga is deliberately not installed - CineMalak "
@@ -800,6 +801,7 @@ K1_SPOILERFREE_NOTES = {
 K1_FULL = {
     **K1_COMPANIONS,
     "824": K1_AJUNTA_PALL,
+    "980": {"player_choice": True},     # HD Darth Malak: red or blue eyes
     "1669": K1_JUHANI,
     "1545": K1_PILLAR_FIX,
     "1909": {"download_only": ["Random HD UI Elements.zip"], "download_ignore": ["T3M4 Request"]},
