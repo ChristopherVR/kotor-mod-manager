@@ -33,7 +33,7 @@ from installer.download_paths import adopt_old_folder, download_folder_name
 from installer.installer import InstallError, install
 from installer import (build_overrides, cleanlist, mod_matching, patch_guard, patch_options,
                        patch_presence, texture_dedupe)
-from installer.pathcase import CaseResolver, resolve_ci, rglob_ci
+from installer.pathcase import CaseResolver, lowercase_names, resolve_ci, rglob_ci
 from installer.patcher_strategy import run_tslpatcher_cascade
 from installer.runner import PatcherCancelled, PatcherError, run_holopatcher
 from scraper.build_scraper import BuildMod
@@ -381,6 +381,8 @@ class Pipeline:
         self._tool_mods: list[PipelineMod] = []
         # The guide's "Remove Duplicate TGA/TPC" entries; the app does it itself.
         self._cleanup_mods: list[PipelineMod] = []
+        # The guide's "Case Sensitivity Fix" entry (mobile builds), done last of all.
+        self._lowercase_mods: list[PipelineMod] = []
         self._current: Optional[PipelineMod] = None
         self._unpacker: Optional[_UnpackAhead] = None    # while a run is going
 
@@ -592,6 +594,7 @@ class Pipeline:
             self._current = None
             self._run_exe_tools()
             self._run_texture_cleanup()
+            self._run_lowercase_names()
             self._log_manual_summary()
             self._log_overlap_summary()
 
@@ -614,6 +617,7 @@ class Pipeline:
         self._log("\n── Duplicate textures")
         result = texture_dedupe.dedupe(override, on_log=lambda m: self._log("  " + m, "muted"))
         for pm in steps:
+            self._apply_post_delete(pm.build_mod.directives)
             if result.ok:
                 self._set_status(pm, ModStatus.DONE)
             else:
@@ -624,6 +628,33 @@ class Pipeline:
         if result.failed:
             self._log("  Some duplicates could not be removed, and they can crash the game.",
                       "warning")
+
+    def _run_lowercase_names(self) -> None:
+        """Make all file names lower case, for players who use an iPhone or iPad."""
+        mods, self._lowercase_mods = self._lowercase_mods, []
+        if not mods or self._stop_event.is_set():
+            return
+        self._log("\n── File names for iPhone and iPad")
+        yes = "Yes, iPhone or iPad"
+        if self.confirm("Will you play on an iPhone or iPad?",
+                        "The game only finds the mods there when every file name is in lower case. "
+                        "The app can rename the files in this copy of the game for you. Android "
+                        "does not need this. If you close this, nothing is renamed.",
+                        ["No, Android", yes]) != yes:
+            self._log("  Left the file names as they are.", "muted")
+            for pm in mods:
+                self._set_status(pm, ModStatus.SKIPPED)
+            return
+        renamed, failed = lowercase_names(self._game_path)
+        self._log(f"  Renamed {renamed} file(s) and folder(s) to lower case.", "success")
+        reason = (f"{len(failed)} file(s) could not be renamed to lower case: "
+                  f"{', '.join(failed[:5])}. Close the game and anything else that uses this "
+                  f"folder, then install this step again.")
+        for pm in mods:
+            self._set_status(pm, ModStatus.MANUAL if failed else ModStatus.DONE,
+                             reason if failed else "")
+            if failed:
+                self._manual_left.append((pm.build_mod.name, reason))
 
     def _run_exe_tools(self) -> None:
         """Patch swkotor.exe once for every mod that asked for it, after asking."""
@@ -1074,6 +1105,13 @@ class Pipeline:
             self._log("  Nothing to download: the app removes duplicate textures itself "
                       "when the install finishes.", "muted")
             self._cleanup_mods.append(pm)
+            self._set_status(pm, ModStatus.READY, "Done when the install finishes")
+            return
+
+        if mod.directives.tool_step == "lowercase":
+            self._log("  Nothing to download: the app renames the files itself when the "
+                      "install finishes, if you play on an iPhone or iPad.", "muted")
+            self._lowercase_mods.append(pm)
             self._set_status(pm, ModStatus.READY, "Done when the install finishes")
             return
 
@@ -1706,10 +1744,25 @@ class Pipeline:
                 log(f"  Loose files: {', '.join(f.name for f in loose_files)}")
 
             if not self._asks_for_cutscenes(pm):
-                pm.plans = [detect(ep) for ep in pm.extracted_paths]
+                pm.plans = [self._game_base_plan(pm, ep) or detect(ep)
+                            for ep in pm.extracted_paths]
         except Exception as e:
             pm.unpack_error = str(e) or type(e).__name__
         pm.unpacked = True
+
+    def _game_base_plan(self, pm: PipelineMod, root: Path) -> Optional[InstallPlan]:
+        """The plan for a download that holds a whole game folder (Mobile TSLRCM):
+        that folder's files go to the same place in the game. None for any other."""
+        base = pm.build_mod.directives.game_base
+        if not base:
+            return None
+        for language in (_MOBILE_LANGUAGES.get(self._language[:2].lower(), "english"), "english"):
+            folder = resolve_ci(root, base.format(language=language))
+            if folder.is_dir():
+                files = sorted(f for f in folder.rglob("*") if f.is_file())
+                return InstallPlan(InstallMethod.DIRECT_COPY, folder, file_mappings=[
+                    ModFileMapping(f, f.relative_to(folder).as_posix()) for f in files])
+        return None
 
     @staticmethod
     def _asks_for_cutscenes(pm: PipelineMod) -> bool:
@@ -1723,6 +1776,9 @@ class Pipeline:
 
         if texture_dedupe.is_cleanup_step(pm.build_mod.name):
             return          # handled by _run_texture_cleanup at the end of the run
+
+        if pm.build_mod.directives.tool_step == "lowercase":
+            return          # handled by _run_lowercase_names, after everything else
 
         if pm.build_mod.directives.tool_step == "laa":
             self._tool_mods.append(pm)
@@ -1836,8 +1892,12 @@ class Pipeline:
                     continue
                 pre = self._pre_install_snapshot(plan, pm)
                 pm.patches, pm.inside = [], []
+                kept = self._read_kept_files(dirs)
                 try:
-                    self._install_one(pm, plan)
+                    try:
+                        self._install_one(pm, plan)
+                    finally:
+                        self._put_kept_files_back(kept)
                     any_succeeded = True
                 except PatcherCancelled:
                     raise
@@ -1849,8 +1909,8 @@ class Pipeline:
                     if not getattr(dirs, "tolerate_patcher_errors", False):
                         raise
                     self._log(
-                        f"  The installer reported an error, which the build "
-                        f"guide says to expect for this mod: {str(e)[:200]}",
+                        f"  The installer reported an error that is expected for "
+                        f"this mod: {str(e)[:200]}",
                         "muted")
                     any_succeeded = True
                 except ManualInstallRequired as m:
@@ -1870,6 +1930,7 @@ class Pipeline:
                 except Exception:
                     self._undo_displaced(pre)
                     raise
+                self._copy_after(plan, dirs)
                 self._apply_rename_after(dirs)
                 self._apply_post_delete(dirs)
                 self._set_aside_twins(pm, plan, pre)
@@ -3287,6 +3348,36 @@ class Pipeline:
         if removed:
             self._log(f"  Build guide: removed {', '.join(removed)} from the mod "
                       f"before running its installer.", "muted")
+
+    def _read_kept_files(self, dirs) -> dict[Path, bytes]:
+        """The files an earlier mod put in Override that this one must not replace."""
+        override = resolve_ci(self._game_path, "Override")
+        found = [resolve_ci(override, name) for name in dirs.keep_existing]
+        return {f: f.read_bytes() for f in found if f.is_file()}
+
+    def _put_kept_files_back(self, kept: dict[Path, bytes]) -> None:
+        for f, data in kept.items():
+            if not f.is_file() or f.read_bytes() != data:
+                f.write_bytes(data)
+                self._log(f"    Kept the earlier {f.name} (per build guide)", "muted")
+
+    def _copy_after(self, plan: InstallPlan, dirs) -> None:
+        """Copy files the patcher leaves to the player to Override, as the guide says."""
+        if not dirs.copy_after:
+            return
+        override = resolve_ci(self._game_path, "Override")
+        override.mkdir(exist_ok=True)
+        found = ((f, f.relative_to(plan.mod_root)) for f in sorted(plan.mod_root.rglob("*")))
+        files = [f for f, rel in found if f.is_file()
+                 and "backup" not in (part.lower() for part in rel.parts)
+                 and any(_path_matches(rel.as_posix(), e) for e in dirs.copy_after)]
+        for f in files:
+            shutil.copy2(f, resolve_ci(override, f.name))
+        if files:
+            self._log(f"    Copied {len(files)} file(s) to Override (per build guide)", "muted")
+        else:
+            self._log(f"  Could not find the extra files the build guide asks for "
+                      f"({', '.join(dirs.copy_after)}).", "warning")
 
     def _apply_rename_after(self, dirs) -> None:
         """

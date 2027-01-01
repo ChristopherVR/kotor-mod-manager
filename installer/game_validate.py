@@ -39,6 +39,23 @@ def _has_dir(folder: Path, name: str) -> bool:
         return False
 
 
+def is_phone_folder(path: PathLike, empty_ok: bool) -> bool:
+    """
+    Whether a KOTOR 2 mobile build can go into this folder: one that an earlier
+    install of it made or, with empty_ok, a new one. Never a computer's game, whose
+    files must not be mixed with those for the phone.
+    """
+    p = Path(path)
+    try:
+        if not p.is_dir():
+            return False
+        if not any(p.iterdir()):
+            return empty_ok
+    except OSError:
+        return False
+    return is_kotor_install(p) and not _has_file(p, _CHITIN)
+
+
 def is_kotor_install(path: Optional[PathLike]) -> bool:
     """Return True if `path` looks like a KOTOR 1 or 2 installation folder."""
     if not path:

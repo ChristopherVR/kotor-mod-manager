@@ -844,6 +844,114 @@ K1_FULL = {
     "guide:kotor-remastered-cutscenes": K1_CUTSCENES_REMASTERED,
 }
 
+
+def _checked(*file_ids: str) -> dict:
+    """The spoiler-free rules for mods the mobile guides have the same text for. Without
+    the prerequisites, some of which are not in the mobile builds."""
+    return {i: {k: v for k, v in K1_SPOILERFREE[i].items() if k not in ("requires", "layer")}
+            for i in file_ids}
+
+
+# Both mobile builds: shorter lists of the same mods. They install in page order, into
+# a copy of the game on the computer, which the player then moves to the phone.
+# Mods not named here are read correctly from the guide's text.
+K1_MOBILE = {
+    **_checked("1087", "1293", "1333", "1338", "1454", "1477", "1846", "541", "723", "861",
+               "2354", "2729", "2759", "2827", "guide:multifire-and-autofire-and-finesse"),
+    "824": K1_AJUNTA_PALL,
+    "1545": K1_PILLAR_FIX,
+    "1180": K1_REPUBLIC_SOLDIER_FIX,
+    "1365": K1_REPUBLIC_NEW_SHADE,
+    "guide:taris-reskin": K1_TARIS_RESKIN,
+    # Unlike on PC, the guide advises against the upscaled version.
+    "1762": {"namespace_preferences": [], "file_only": ["VANILLA"]},
+    # The skybox textures have to be the size of HQ Cockpit Skyboxes, Small on phones.
+    "2068": _yavin_hangar("S"),
+    "1878": {"multi_run": True,
+             "note": "The voices in this mod do not play on phones. The text is still shown."},
+    "guide:case-sensitivity-fix-or-terminal-line-commands-for-non-windo": {
+        "tool_step": "lowercase"},
+}
+K1_FULL_MOBILE = {
+    **K1_MOBILE,
+    "1669": K1_JUHANI,
+    "1929": K1_FULL["1929"],
+    # Base option only. The patches in the download are for the Dantooine extra.
+    "1199": {"namespace_preferences": ["Base Installation"], "prefer_compatible": False,
+             "download_ignore": ["Compatibility_Patch"]},
+}
+K1_SPOILERFREE_MOBILE = {
+    **K1_MOBILE,
+    **_checked("guide:bdb", "guide:dodonna-s-transmission", "guide:jao", "guide:jcde",
+               "guide:sawl"),
+    "2228": K1_MALE_TWILEKS_RESTORATION,
+}
+
+# Both KOTOR 2 mobile builds start from an empty folder: Mobile TSLRCM brings the files
+# the patchers need, and the rest of the game stays on the phone. Mods not named here are
+# read from the guide's text, as in the PC builds of KOTOR 2.
+_K2_MOBILE_TSLRCM = ["TSLRCM Standalone (mobile)"]      # the usual option crashes phones
+_K2_KORRIBAN_ARRIVAL = {
+    # Phones keep the lip movements in another place, so the patcher cannot add these.
+    "tolerate_patcher_errors": True, "copy_after": [".lip"],
+    "note": "The patcher reports missing lips files. That is expected, and the app puts "
+            "them in the right place.",
+}
+_K2_COCKPIT_WINDOWS = {
+    "namespace_preferences": [],
+    "file_except": ["Coruscant Jedi Temple by deathdisco", "Korriban Distorted Model Fix",
+                    "M4-78", "M4-78 with HQ Skyboxes II",
+                    "Telos Polar Academy Hangar Skybox by DarthParametric", "Script Source"],
+}
+_K2_MINOR_FIXES = {"namespace_preferences": [], "file_except": ["Straight Fixes"]}
+K2_MOBILE = {
+    "1801": {"game_base": "dlc/mods_{language}"},
+    # The K2 Community Patch has the better version of these two. One area it changes
+    # (401dxn.rim) is not in Mobile TSLRCM, so the patcher always reports one error.
+    "1793": {"keep_existing": ["231teld.mdl", "231teld.mdx"], "tolerate_patcher_errors": True,
+             "note": "The patcher reports one error, for an area that is only on your phone. "
+                     "That is expected, and everything else in the mod is installed."},
+    # Upscaled textures are not for phones.
+    "2242": {"option_except": ["[Optional] Upscaled Textures"]},
+    "2198": {"file_except": ["Optional - Upscaled Textures"]},
+    "452": {"file_except": ["1 - Narrow Waist"], "copy_after": ["3 - Alternate Texture"],
+            "note": "Uses the body and the texture the guide recommends."},
+    "guide:remove-duplicate-tga-tpc-or-an-sh-script-for-linux-users": {
+        "post_install_delete": ["CM_baremetal.tga", "CM_baremetal.txi"]},
+    "guide:case-sensitivity-fix-or-terminal-line-commands-for-non-windo": {
+        "tool_step": "lowercase"},
+}
+K2_FULL_MOBILE = {
+    **K2_MOBILE,
+    "296": {"multi_run": True, "multi_run_options": [
+        "1 - Kaevee Removal, Part 1", "1 - Kaevee Removal, Part 2", "2 - Saedhe's Head",
+        "4 - Atton at the End", "5 - Kreia-Atris Dialogue Tweak",
+        "6 - Trayus Mandalore Conversation", "Extras - 1 - Trayus Sith Lord Masks"]},
+    "428": {"namespace_preferences": _K2_MOBILE_TSLRCM},
+    "250": _K2_KORRIBAN_ARRIVAL,
+    "1215": _K2_MINOR_FIXES,
+    "2355": {**_K2_COCKPIT_WINDOWS, "download_only": ["Reskin Friendly"]},
+    "931": {"namespace_preferences": [], "download_only": ["Low Resolution TPC"]},
+    "2695": {"namespace_preferences": ["Default Installation"]},
+    "344": {"manual_only": True,
+            "manual_reason": "Pick the outfits you like from the pictures on the mod's page. "
+                             "Only those for the player, Mira, the Disciple and Atton work on "
+                             "phones. Copy the files for the player to the Override folder, and "
+                             "run the installer in the folder of each companion."},
+}
+K2_SPOILERFREE_MOBILE = {
+    **K2_MOBILE,
+    "guide:tslrcm-tweak-pack": {"multi_run": True, "multi_run_options": [
+        "1 - Kaevee Removal, Part 1", "1 - Kaevee Removal, Part 2", "2 - Saedhe's Head",
+        "4 - Atton at the End", "5 - Dialogue Tweak", "6 - Mandalore Conversation",
+        "Extras - 1 - [SLM]"]},
+    "guide:ee": {"namespace_preferences": _K2_MOBILE_TSLRCM},
+    "guide:eka": _K2_KORRIBAN_ARRIVAL,
+    "guide:jc-s-minor-fixes": _K2_MINOR_FIXES,
+    "guide:transparent-cockpit-windows-tsl": _K2_COCKPIT_WINDOWS,
+    "guide:consistent-bastila-recognition": {"namespace_preferences": ["Default Installation"]},
+}
+
 # Builds whose every entry above has a layer. Only these are sorted by layer: in
 # any other build a mod with a layer would be pushed behind all those without one.
 LAYERED_BUILDS = frozenset({"k1_spoilerfree"})
@@ -851,6 +959,10 @@ LAYERED_BUILDS = frozenset({"k1_spoilerfree"})
 BUILD_OVERRIDES = {
     "k1_spoilerfree": K1_SPOILERFREE,
     "k1_full": K1_FULL,
+    "k1_full_mobile": K1_FULL_MOBILE,
+    "k1_spoilerfree_mobile": K1_SPOILERFREE_MOBILE,
+    "k2_full_mobile": K2_FULL_MOBILE,
+    "k2_spoilerfree_mobile": K2_SPOILERFREE_MOBILE,
     "k2_full": {"2503": {
         "download_only": [],
         "namespace_preferences": [],

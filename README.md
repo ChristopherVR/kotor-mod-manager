@@ -81,6 +81,21 @@ You can then change it as much as you like:
 
 The official builds never change when you edit your own.
 
+## Play on a phone or tablet
+
+**Builds** also has lists for KOTOR 1 and KOTOR 2 on Android, iPhone, and iPad. They
+install on your computer first, in a folder of their own, so the game you play on your
+computer stays as it is:
+
+1. Make that folder and add it under **Settings > Game Installs**.
+   - KOTOR 1: a separate copy of your game folder.
+   - KOTOR 2: a new, empty folder called `mods_english`, inside a folder called `dlc`.
+     If the app is set to German or Spanish, call it `mods_german` or `mods_spanish`.
+2. Pick a **Mobile** build and install it into that folder. On iPhone and iPad,
+   answer yes when the app asks to change the file names to lower case.
+3. Move the finished files to your device. For KOTOR 2, that is the whole `dlc` folder.
+   **Open build guide** explains how.
+
 ## Downloads and accounts
 
 ### Mods hosted on Nexus Mods

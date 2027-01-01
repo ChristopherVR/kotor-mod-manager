@@ -418,3 +418,32 @@ test("an install goes to the active copy of the game", async ({ page }) => {
   await page.getByRole("button", { name: "Install 60 mods", exact: true }).click();
   expect((await started).postDataJSON()).toMatchObject({ profile: "KOTOR1", build_key: "k1_full" });
 });
+
+test("a mobile build explains the separate copy and links to its guide", async ({ page }) => {
+  const url = "https://example.test/mobile-guide";
+  await page.route("http://127.0.0.1:8756/api/builds", route => route.fulfill({ json: { builds: [
+    { key: "k1_full", label: "KOTOR 1 - Full Build", game: "KOTOR1" },
+    { key: "k1_full_mobile", label: "KOTOR 1 Mobile - Full Build", game: "KOTOR1", mobile: true, url }] } }));
+  await page.reload();
+  const note = page.getByRole("note").filter({ hasText: "separate copy of the game" });
+  await expect(page.getByRole("checkbox", { name: "Community Patch", exact: true })).toBeVisible();
+  await expect(note).toHaveCount(0);
+  await page.getByRole("combobox", { name: "Mod builds" }).selectOption("k1_full_mobile");
+  await expect(note).toBeVisible();
+  const opened = page.waitForRequest(r => decodeURIComponent(r.url()).includes(url) || (r.postData() ?? "").includes(url));
+  await note.getByRole("button", { name: "Open build guide" }).click();
+  await opened;
+});
+
+test("a KOTOR 2 mobile build asks for a folder of its own", async ({ page }) => {
+  await page.route("http://127.0.0.1:8756/api/builds", route => route.fulfill({ json: { builds: [
+    { key: "k1_full", label: "KOTOR 1 - Full Build", game: "KOTOR1" },
+    { key: "k2_full_mobile", label: "KOTOR 2 Mobile - Full Build", game: "KOTOR2", mobile: true }] } }));
+  await page.route("http://127.0.0.1:8756/api/install/start", route => route.fulfill({ status: 400,
+    json: { ok: false, error: "phone_folder_needed", game: "KOTOR2", path: "C:\\Games\\KOTOR2" } }));
+  await page.reload();
+  await page.getByRole("combobox", { name: "Mod builds" }).selectOption("k2_full_mobile");
+  await expect(page.getByRole("note").filter({ hasText: "empty folder called mods_english" })).toBeVisible();
+  await page.getByRole("button", { name: /^Install \d+ mods$/ }).click();
+  await expect(page.getByText("needs a folder of its own").first()).toBeVisible();
+});

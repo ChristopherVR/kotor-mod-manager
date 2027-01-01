@@ -228,6 +228,7 @@ class Directives:
     # An edit of the game's program file (swkotor.exe) done by the app itself:
     # "laa" (4GB) or "hrmenus" (high resolution menus). Run together, once, at
     # the end of the install, in the order that works. See installer/exe_setup.py.
+    # "lowercase" (file names for iPhone and iPad) comes after everything else.
     tool_step: str = ""
     raw: str = ""
 

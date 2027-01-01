@@ -80,16 +80,30 @@ def host_of(url: str) -> str:
 BUILD_URLS = {
     "k1_full":        "https://kotor.neocities.org/modding/mod_builds/k1/full",
     "k1_spoilerfree": "https://kotor.neocities.org/modding/mod_builds/k1/spoiler-free",
+    "k1_full_mobile": "https://kotor.neocities.org/modding/mod_builds/k1/full_mobile",
+    "k1_spoilerfree_mobile": "https://kotor.neocities.org/modding/mod_builds/k1/spoiler-free_mobile",
     "k2_full":        "https://kotor.neocities.org/modding/mod_builds/k2/full",
+    "k2_full_mobile": "https://kotor.neocities.org/modding/mod_builds/k2/full_mobile",
+    "k2_spoilerfree_mobile": "https://kotor.neocities.org/modding/mod_builds/k2/spoiler-free_mobile",
     "k2_spoilerfree": "https://kotor.neocities.org/modding/mod_builds/k2/spoiler-free",
 }
 
 BUILD_GAME = {
     "k1_full": "KOTOR1",
     "k1_spoilerfree": "KOTOR1",
+    "k1_full_mobile": "KOTOR1",
+    "k1_spoilerfree_mobile": "KOTOR1",
     "k2_full": "KOTOR2",
     "k2_spoilerfree": "KOTOR2",
+    "k2_full_mobile": "KOTOR2",
+    "k2_spoilerfree_mobile": "KOTOR2",
 }
+
+# Builds for phones. They go into a copy of the game on the computer first.
+MOBILE_BUILDS = frozenset({"k1_full_mobile", "k1_spoilerfree_mobile",
+                           "k2_full_mobile", "k2_spoilerfree_mobile"})
+# The start of the KOTOR 2 ones, and the file that stands in for the game program.
+_MOBILE_TSLRCM, _STAND_IN_EXE = "1801", "1321"
 
 
 @dataclass
@@ -436,6 +450,9 @@ def scrape_build(build_key: str, session: Optional[requests.Session] = None,
         if entries:
             entries[0].patch_urls = _patch_links(block)
 
+    if build_key in MOBILE_BUILDS:
+        _join_mobile_tslrcm(mods)
+
     # Page order across every host, then renumber so install_order stays a
     # dense 1..N sequence the UI can rely on.
     mods.sort(key=lambda m: m.guide_index)
@@ -454,6 +471,23 @@ def scrape_build(build_key: str, session: Optional[requests.Session] = None,
                          f"entry, so they were left out: {', '.join(sorted(left)[:5])}"
                          + (" ..." if len(left) > 5 else ""))
     return mods
+
+
+def _join_mobile_tslrcm(mods: list[BuildMod]) -> None:
+    """
+    The mobile guide for KOTOR 2 first mentions Mobile TSLRCM in its introduction, and
+    links a stand-in for the game program in its instructions. The app's own patcher does
+    not need that file, so make this one entry, with the patch that belongs to it.
+    """
+    base = next((m for m in mods if m.file_id == _MOBILE_TSLRCM), None)
+    exe = next((m for m in mods if m.file_id == _STAND_IN_EXE), None)
+    if not (base and exe):
+        return
+    mods.remove(exe)
+    base.name = "Mobile TSLRCM (The Sith Lords Restored Content Mod)"
+    base.patch_urls = exe.patch_urls or base.patch_urls
+    for part in ("guide_index", "section", "category", "author", "description", "install_method"):
+        setattr(base, part, getattr(exe, part) or getattr(base, part))
 
 
 def _make_ids_unique(mods: list[BuildMod]) -> None:

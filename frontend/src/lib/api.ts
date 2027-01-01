@@ -23,6 +23,8 @@ export interface BuildInfo {
   label: string;
   game: string;
   custom?: boolean;
+  /** For phones: installed into a separate copy of the game, then moved over. */
+  mobile?: boolean;
   url?: string;
   /** Own builds only: the official builds it starts from, the ids of mods the
       player added and took out, and their install choices per mod. */

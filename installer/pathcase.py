@@ -6,6 +6,7 @@ Proton) does not, so a mod's "Override/Foo.tga" would sit beside an existing
 "override/foo.tga" instead of replacing it. Game-folder paths go through here so
 the name already on disk wins. On Windows and macOS this is a plain join.
 """
+import os
 import sys
 from pathlib import Path
 from typing import Union
@@ -50,6 +51,28 @@ class CaseResolver:
                 real = part
             cur = cur / real
         return cur
+
+
+def lowercase_names(root: PathLike) -> "tuple[int, list[str]]":
+    """Give every file and folder inside root a lower case name, which the iPhone
+    and iPad version of the game needs. Returns how many were renamed, and the ones
+    that could not be (another file has that name, or it is in use)."""
+    renamed, failed = 0, []
+    for folder, dirs, files in os.walk(root, topdown=False):
+        taken = {*dirs, *files}
+        for name in (*files, *dirs):
+            low = name.lower()
+            if low == name:
+                continue
+            try:
+                if low in taken:
+                    raise FileExistsError(low)
+                os.rename(os.path.join(folder, name), os.path.join(folder, low))
+                taken.add(low)
+                renamed += 1
+            except OSError:
+                failed.append(os.path.relpath(os.path.join(folder, name), root))
+    return renamed, failed
 
 
 def resolve_ci(base: PathLike, rel: PathLike) -> Path:

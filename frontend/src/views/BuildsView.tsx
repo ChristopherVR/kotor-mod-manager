@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import {
   Play, Pause, Square, AlertTriangle, RotateCcw, Download, X, FolderInput, UploadCloud,
   FolderOpen, ScrollText, Plus, Trash2, PackagePlus, Share2, SlidersHorizontal, Undo2,
-  Search,
+  Search, Smartphone,
 } from "lucide-react";
 import { api, errorText, type BuildInfo, type BuildMod } from "@/lib/api";
 import { pickDirectory, onFilesDropped, onDragHover } from "@/lib/tauri";
@@ -302,6 +302,10 @@ export function BuildsView(props: BuildsViewProps) {
           addLog(msg, "error");
           setInstallError(msg);
         }
+      } else if (err === "phone_folder_needed") {
+        const msg = t("builds.phoneFolderNeeded", { path: e.data.path ?? "" });
+        addLog(msg, "error");
+        setInstallError(msg);
       } else {
         addLog(`Start failed: ${e?.message}`, "error");
         setInstallError(`Start failed: ${e?.message}`);
@@ -463,6 +467,19 @@ export function BuildsView(props: BuildsViewProps) {
           </Button>
         </>}
       </div>
+
+      {selectedBuildInfo?.mobile && (
+        <div role="note" className="flex items-start gap-2 border-b bg-card/50 px-6 py-2.5 text-sm text-muted-foreground">
+          <Smartphone className="mt-0.5 size-4 shrink-0" />
+          <span className="flex-1">{t(selectedBuildInfo.game === "KOTOR2" ? "builds.mobileHintK2" : "builds.mobileHint")}</span>
+          {selectedBuildInfo.url && (
+            <Button variant="outline" size="sm" className="shrink-0"
+              onClick={() => api.openUrl(selectedBuildInfo.url!).catch(() => {})}>
+              {t("builds.mobileGuide")}
+            </Button>
+          )}
+        </div>
+      )}
 
       {mods.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 border-b bg-card/50 px-6 py-2">

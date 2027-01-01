@@ -54,15 +54,19 @@ from installer._version import __version__
 from installer.config_loader import find_system_holopatcher
 from installer.pipeline import ModStatus, Pipeline
 from installer.mod_ids import current_id
-from scraper.build_scraper import (BUILD_GAME, BUILD_URLS, BuildMod, _make_ids_unique,
-                                   scrape_build)
+from scraper.build_scraper import (BUILD_GAME, BUILD_URLS, MOBILE_BUILDS, BuildMod,
+                                   _make_ids_unique, scrape_build)
 from scraper.deadlystream import AuthError, DeadlyStreamClient
 
 BUILD_LABELS = {
     "k1_full":        "KOTOR 1 - Full Build",
     "k1_spoilerfree": "KOTOR 1 - Spoiler-Free",
+    "k1_full_mobile": "KOTOR 1 Mobile - Full Build",
+    "k1_spoilerfree_mobile": "KOTOR 1 Mobile - Spoiler-Free",
     "k2_full":        "KOTOR 2 - Full Build",
     "k2_spoilerfree": "KOTOR 2 - Spoiler-Free",
+    "k2_full_mobile": "KOTOR 2 Mobile - Full Build",
+    "k2_spoilerfree_mobile": "KOTOR 2 Mobile - Spoiler-Free",
 }
 
 
@@ -70,7 +74,7 @@ def _all_builds() -> list[dict]:
     """Built-in builds plus any the user has added, in one list."""
     builtin = [
         {"key": k, "label": BUILD_LABELS.get(k, k), "game": BUILD_GAME.get(k, ""),
-         "custom": False, "url": BUILD_URLS[k]}
+         "custom": False, "url": BUILD_URLS[k], "mobile": k in MOBILE_BUILDS}
         for k in BUILD_URLS
     ]
     return builtin + [_custom_build_dict(b) for b in cfg.get_custom_builds()]
@@ -1174,8 +1178,16 @@ def install_start(req: StartInstallRequest) -> dict:
         )
     # Make sure it's actually a KOTOR install before downloading anything - a
     # wrong folder otherwise only fails deep inside the patcher.
-    from installer.game_validate import is_kotor_install
-    if not is_kotor_install(game_path):
+    from installer.game_validate import is_kotor_install, is_phone_folder
+    starts_folder = any(m.directives.game_base for m in mods)
+    if starts_folder or (game == "KOTOR2" and req.build_key in MOBILE_BUILDS):
+        if not is_phone_folder(game_path, empty_ok=starts_folder):
+            return JSONResponse(
+                status_code=400,
+                content={"ok": False, "error": "phone_folder_needed",
+                         "game": game, "path": str(game_path)},
+            )
+    elif not is_kotor_install(game_path):
         return JSONResponse(
             status_code=400,
             content={"ok": False, "error": "game_path_invalid",
