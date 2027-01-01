@@ -119,6 +119,9 @@ class InstalledMod:
     source_url: str = ""
     deployed_files: list[DeployedFile] = field(default_factory=list)
     baked_files: list[BakedFile] = field(default_factory=list)
+    # Files of other mods taken out because this mod has the same texture in
+    # another format: {path: backup}. They come back when this mod goes.
+    set_aside: dict[str, str] = field(default_factory=dict)
     # The patcher options that were run, by name. None: not known (installed by
     # an older version of the app). Other mods' patches can depend on them.
     options: Optional[list[str]] = None
@@ -457,6 +460,7 @@ def _fold_into(keeper: InstalledMod, other: InstalledMod) -> None:
             f.created = f.created or old.created
         baked[f.rel_path] = f
     keeper.baked_files = list(baked.values())
+    keeper.set_aside = {**other.set_aside, **keeper.set_aside}
     if other.options is not None:
         keeper.options = list(dict.fromkeys([*(keeper.options or []), *other.options]))
     if other.inside is not None and (keeper.inside is not None or not had_patches):
@@ -664,6 +668,39 @@ def _move_back(game: str, game_root: Path, rel: str, backup_rel: str) -> bool:
         return False
 
 
+def set_aside(game: str, game_root: Path, rels) -> dict[str, str]:
+    """Take files out of the game, keeping a copy. Returns {path: backup}, for
+    record_install. A file that cannot be moved stays, and is not in the result."""
+    run = uuid.uuid4().hex
+    saved: dict[str, str] = {}
+    for rel in rels:
+        src = _safe_join(game_root, rel)
+        backup = _backup_root(game, run) / rel
+        try:
+            backup.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(_long(src), _long(backup))
+            src.unlink()
+        except OSError:
+            _drop_backup(game, f"{run}/{rel}")
+            continue
+        saved[rel] = f"{run}/{rel}"
+    return saved
+
+
+def _bring_back(game: str, game_root: Path, mod: InstalledMod,
+                unless: "frozenset[str]" = frozenset()) -> None:
+    """Put back what a mod had set aside, except textures it still supplies (given
+    as lower case paths without the extension). A newer copy is left alone."""
+    for rel, backup in list(mod.set_aside.items()):
+        if rel.lower().rsplit(".", 1)[0] in unless:
+            continue
+        if _safe_join(game_root, rel).exists():
+            _drop_backup(game, backup)
+        elif not _move_back(game, game_root, rel, backup):
+            continue
+        del mod.set_aside[rel]
+
+
 def _drop_backup(game: str, backup_rel: "str | None") -> None:
     if not backup_rel:
         return
@@ -767,6 +804,7 @@ def record_install(
     source_host: str = "",
     source_url: str = "",
     displaced: Optional[dict[str, str]] = None,
+    set_aside: Optional[dict[str, str]] = None,
     options: Optional[list[str]] = None,
     patches: Optional[list[dict]] = None,
     inside: Optional[list[str]] = None,
@@ -836,6 +874,7 @@ def record_install(
             build_key=build_key, option_hint=option_hint, source_slug=source_slug,
             category=category, source_host=source_host, source_url=source_url,
             deployed_files=deployed, baked_files=baked,
+            set_aside=dict(set_aside or {}),
             incompatibilities=parse_incompatibilities(readme_text),
             options=options,
             inside=inside,
@@ -932,7 +971,8 @@ def remove_leftovers(game: str, game_root: Path, name: str, source_ref: str,
     files that should never have been copied). Left behind, an old .tga would
     keep winning over the new .tpc.
 
-    Only untouched copies are deleted, and never a file another mod also has.
+    Only untouched copies are deleted. Where another mod has the same file, that
+    mod's copy is put back instead.
     `before` is what loose_files_of returned before the install, `now` the paths
     just installed.
     """
@@ -947,13 +987,24 @@ def remove_leftovers(game: str, game_root: Path, name: str, source_ref: str,
         manifest = load_manifest(game)
         own = [m for m in manifest.mods if _name_key(m.name) == _name_key(name)
                and str(m.source_ref) == str(source_ref)]
-        shared = {f.rel_path.lower() for m in manifest.mods if m not in own
-                  for f in [*m.deployed_files, *m.baked_files]}
-        shared |= {f.rel_path.lower() for m in own for f in m.baked_files}
+        patched = {f.rel_path.lower() for m in manifest.mods for f in m.baked_files}
+        shared: dict[str, set[str]] = {}
+        for m in manifest.mods:
+            for f in m.deployed_files if m not in own else ():
+                shared.setdefault(f.rel_path.lower(), set()).add(f.sha256)
+        returned: list[str] = []
         for rel, sha in stale.items():
-            if rel.lower() in shared:
+            if rel.lower() in patched:
                 continue
             target = _safe_join(game_root, rel)
+            if rel.lower() in shared:
+                try:
+                    if (sha not in shared[rel.lower()] and target.is_file()
+                            and _sha256(target) == sha):
+                        returned.append(rel)
+                except OSError:
+                    pass
+                continue
             try:
                 if target.is_file() and _sha256(target) == sha:
                     target.unlink()
@@ -961,9 +1012,11 @@ def remove_leftovers(game: str, game_root: Path, name: str, source_ref: str,
                     gone.append(rel)
             except OSError:
                 continue
+        supplied = frozenset(p.rsplit(".", 1)[0] for p in current)
         for m in own:
             _give_back(game, game_root, manifest, m, [
-                f.rel_path for f in m.deployed_files if f.rel_path in gone])
+                f.rel_path for f in m.deployed_files if f.rel_path in (*gone, *returned)])
+            _bring_back(game, game_root, m, unless=supplied)
             m.deployed_files = [f for f in m.deployed_files if f.rel_path not in stale]
         save_manifest(manifest)
     return removed
@@ -1007,6 +1060,7 @@ def disable(game: str, game_root: Path, mod_id: str, on_log: Log = None) -> Inst
         mod.state = ModState.DISABLED.value
         mod.enabled = False
         _give_back(game, game_root, manifest, mod, gone, on_log)
+        _bring_back(game, game_root, mod)
         save_manifest(manifest)
         return mod
 
@@ -1109,6 +1163,7 @@ def uninstall(game: str, game_root: Path, mod_id: str, *, force: bool = False,
                     pass
             mod.enabled = False
             _give_back(game, game_root, manifest, mod, gone, on_log, also_removing)
+            _bring_back(game, game_root, mod)
         shutil.rmtree(_disabled_root(game, mod_id), ignore_errors=True)
 
         _pass_on_backups(game, manifest, mod)

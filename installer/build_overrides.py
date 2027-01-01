@@ -105,6 +105,44 @@ K1_AJUNTA_PALL = {
             "mod's root folder are skipped.",
 }
 
+# Revamped FX has its own version of some textures from the two effect mods before it.
+# The guide calls it an alternative to them and leaves it to the player whether it
+# replaces theirs. It advises against everything in the Optional folder.
+K1_REVAMPED_FX = {
+    "layer": LAYER_EFFECTS,
+    "alternative_to": ["260", "455"],       # Hi-Res Beam Effects, HD Fire and Ice
+    "file_except": ["Optional"],
+    "note": "Asks whether it may replace the effects you already have from Hi-Res Beam "
+            "Effects and HD Fire and Ice. Its optional files are left out.",
+}
+
+# The guide wants this mod for the shield effect and advises against the KOTOR 2
+# swoop model, which is what the other three options add.
+K1_K2_SWOOPS = {
+    "layer": LAYER_NPC,
+    "namespace_preferences": ["K1 Vanilla with K2 shield"],
+    "player_choice": True,
+}
+
+# The guide offers other outfits for the two heads of the academy. The mod's fourth
+# extra (Tariga) only undoes a change for people who use a mod the guide does not have.
+K1_BACK_IN_BLACK = {
+    "layer": LAYER_CLOTHING,
+    "option_questions": [
+        ("what should Master Uthar wear?", "Robes, like the other Sith",
+         [("Black Sith uniform", "Uthar Uniform Option"),
+          ("Silver armor", "Uthar Armor Option")]),
+        ("what should Yuthura Ban wear?", "Robes, like the other Sith",
+         [("Black Sith uniform", "Yuthura Uniform Option")]),
+    ],
+    "note": "Asks if you want other outfits for Master Uthar and Yuthura Ban.",
+}
+
+# The spoiler-free guides use Senni Vek Restoration, so the patch for the other version
+# of that mod never fits. The names are too alike for the app to tell them apart.
+K1_MALE_TWILEKS_RESTORATION = {"option_except": ["Senni Vek's Ambush Compatibility"]}
+
+
 def _yavin_hangar(size: str) -> dict:
     """Yavin Station Hangar has its skybox textures in every size of HQ Cockpit Skyboxes.
     Only the size that build uses may go in. The guide does not ask for the other door."""
@@ -321,13 +359,8 @@ K1_SPOILERFREE: dict[str, dict] = {
     # [34] This one wants .tga, NOT .tpc - the opposite of the Ultimate packs.
     "2514": {"layer": LAYER_NPC, "download_variant": ["tga"], "requires_patch": True},
 
-    # [35] Slim vs original necks is player taste. Slim is the installer
-    # default; the choice cascades to entry 111's "Original Necks" folder.
-    "1430": {"layer": LAYER_NPC,
-             # Not asked: entry 111 is set up for these necks.
-             "namespace_preferences": ["slim"], "player_choice": False,
-             "note": "Neck style is player preference. Using the default (slim) "
-                     "means entry 111's 'Optional - Original Necks' folder is skipped."},
+    # [35] Slim or original necks: the player is asked, and entry 111 follows.
+    "1430": {"layer": LAYER_NPC},
 
     "982":  {"layer": LAYER_NPC, "download_only": ["hd_twilek_female.rar"]},
 
@@ -372,17 +405,8 @@ K1_SPOILERFREE: dict[str, dict] = {
 
     "guide:jao": K1_JUHANI,
 
-    # [50] K1CP-compatible option. The Uthar/Yuthura alternate outfits are
-    # optional extras the guide leaves to taste, so the player is asked.
-    "1293": {
-        "layer": LAYER_CLOTHING,
-        "requires": ["1258"],
-        "prefer_compatible": True,
-        "multi_run": False,
-        "multi_run_options": [],
-        "note": "Asks if you want the alternate outfits for Master Uthar and "
-                "Yuthura Ban.",
-    },
+    # [50] K1CP-compatible option, then the outfits the player picks.
+    "1293": {**K1_BACK_IN_BLACK, "requires": ["1258"], "prefer_compatible": True},
 
     # -- Layer 7: the Jedi robes chain -------------------------------------
 
@@ -417,7 +441,7 @@ K1_SPOILERFREE: dict[str, dict] = {
     "2441": {"layer": LAYER_NPC},
     "2435": {"layer": LAYER_NPC},
     "2434": {"layer": LAYER_WEAPONS},
-    "2729": {"layer": LAYER_NPC},
+    "2729": K1_K2_SWOOPS,
 
     "2430": {"layer": LAYER_WEAPONS, "download_only": ["Stun baton HD"],
              "download_ignore": ["stunbaton 2025"]},
@@ -513,14 +537,13 @@ K1_SPOILERFREE: dict[str, dict] = {
 
     # -- Layer 11: effects --------------------------------------------------
     # Note: the Spoiler-Free guide lists Hi-Res Beam Effects, HD Fire and Ice
-    # AND Revamped FX together. They are NOT mutually exclusive in this build.
+    # AND Revamped FX together. Where they have the same texture, the player picks.
 
     "260": {"layer": LAYER_EFFECTS},
     "455": {"layer": LAYER_EFFECTS, "requires": ["260"]},
     "2193": {"layer": LAYER_EFFECTS},
     "1129": {"layer": LAYER_UI_COSMETIC},
-    "2581": {"layer": LAYER_EFFECTS, "file_except": ["optional", "Optional"],
-             "note": "Guide recommends against all of the included optional files."},
+    "2581": K1_REVAMPED_FX,
 
     "1925": {"layer": LAYER_UI_COSMETIC},
     "2222": {"layer": LAYER_UI_COSMETIC},
@@ -546,19 +569,9 @@ K1_SPOILERFREE: dict[str, dict] = {
     "375":  {"layer": LAYER_CONTENT},
     "guide:senni-vek-restoration": {"layer": LAYER_CONTENT},
 
-    # [111] Installer, then upscaled textures. The Original Necks folder only
-    # applies if entry 35's original-necks option was chosen (it was not). The
-    # Senni Vek compat patch is for the Restoration mod, not Senni Vek's Ambush.
-    "2228": {
-        "layer": LAYER_LATE,
-        "requires": ["1430"],
-        "file_except": ["Optional - Original Necks"],
-        "multi_run_options": ["", "Senni Vek Restoration"],
-        "multi_run": True,
-        "prefer_compatible": False,
-        "note": "Compat patch is for Senni Vek RESTORATION, not Senni Vek's "
-                "Ambush. Original Necks folder skipped (slim necks used).",
-    },
+    # [111] The main part, then what goes with the necks picked at entry 35 and
+    # with the version of the Senni Vek mod (see Pipeline._patch_runs).
+    "2228": {**K1_MALE_TWILEKS_RESTORATION, "layer": LAYER_LATE, "requires": ["1430"]},
 
     "2108": {"layer": LAYER_CONTENT},
     "908":  {"layer": LAYER_CONTENT},
@@ -788,8 +801,8 @@ K1_SPOILERFREE: dict[str, dict] = {
 K1_SPOILERFREE_NOTES = {
     "effects_not_exclusive": (
         "Unlike the K1 Full build, the Spoiler-Free build installs Hi-Res Beam "
-        "Effects, HD Fire and Ice AND Revamped FX together. They are not "
-        "mutually exclusive here."
+        "Effects, HD Fire and Ice AND Revamped FX together. The player picks "
+        "which one wins where they have the same texture."
     ),
     "cutscenes_exclusive": (
         "K1 Cutscenes Rescaled (190) and KOTOR Remastered Cutscenes (191) are "
@@ -813,7 +826,10 @@ K1_FULL = {
     "980": {"player_choice": True},     # HD Darth Malak: red or blue eyes
     "1669": K1_JUHANI,
     "1545": K1_PILLAR_FIX,
+    "1293": K1_BACK_IN_BLACK,
     "2068": _yavin_hangar("M"),
+    "2729": K1_K2_SWOOPS,
+    "2581": K1_REVAMPED_FX,
     "1909": {"download_only": ["Random HD UI Elements.zip"], "download_ignore": ["T3M4 Request"]},
     # The Light archive calls the optional player portrait folder "PCs".
     "1929": {"download_only": ["Stylized_Portraits_KOTOR_Light.7z"],
@@ -864,6 +880,7 @@ _SCALAR_FIELDS = {
 SHARED_FIELDS = frozenset({
     "tool_step", "resolution_companions", "tolerate_patcher_errors",
     "rename_after", "pre_patch_delete", "no_overwrite", "skip_if", "optional_folders",
+    "option_questions", "alternative_to",
 })
 
 

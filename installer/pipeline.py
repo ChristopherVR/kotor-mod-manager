@@ -107,6 +107,9 @@ _UNPACK_AHEAD = 6
 _SPACE_MARGIN = 200 * 1024 * 1024
 # Movie packs whose files are chosen by asking (installer/cutscene_options.py).
 _CUTSCENE_IDS = ("2380", "2503")
+# The folders of Mobile TSLRCM ("mods_german") for the languages of the app.
+_MOBILE_LANGUAGES = {"de": "german", "es": "spanish"}
+_TEXTURES = {".tga", ".tpc", ".dds", ".txi"}
 _ARCHIVE_SUFFIXES = {".zip", ".rar", ".7z", ".exe"}
 
 
@@ -176,6 +179,8 @@ class PipelineMod:
     strategy_used: str = ""
     # Files to leave out because of the player's other mods.
     extra_except: list[str] = field(default_factory=list)
+    # Other mods' textures to take out, because this mod has them in another format.
+    replaces: list[str] = field(default_factory=list)
     # Patcher options to run instead of the guide's usual ones, or None.
     run_options: Optional[list[str]] = None
     # The patcher options that were run, by name. None until it is installed.
@@ -1867,6 +1872,7 @@ class Pipeline:
                     raise
                 self._apply_rename_after(dirs)
                 self._apply_post_delete(dirs)
+                self._set_aside_twins(pm, plan, pre)
                 self._record_install(pm, plan, pre)
                 self._install_progress(pm, i / total, "Done")
 
@@ -2129,6 +2135,7 @@ class Pipeline:
         self._apply_file_selection(plan, dirs)
         self._choose_folders(pm, plan)
         self._choose_extra_folders(pm, plan, dirs)
+        self._choose_between_mods(pm, plan, dirs)
         self._apply_renames(plan, dirs)
         skipped = self._apply_no_overwrite(plan, dirs, self._game_path)
         if skipped:
@@ -2191,6 +2198,70 @@ class Pipeline:
                 for p in plans:
                     p.file_mappings = [m for m in p.file_mappings if not inside(p, m)]
                 self._log(f"    Left out the optional {folder} folder.", "muted")
+
+    def _textures_of(self, refs: list[str]) -> dict[str, tuple[str, list[str]]]:
+        """{texture, without its format: (mod, [paths])} that these mods have in the game."""
+        out: dict[str, tuple[str, list[str]]] = {}
+        for im in self._library():
+            if not im.enabled or str(im.source_ref) not in refs:
+                continue
+            for f in im.deployed_files:
+                path = Path(f.rel_path.lower())
+                if path.suffix in _TEXTURES:
+                    _, paths = out.setdefault(path.with_suffix("").as_posix(), (im.name, []))
+                    paths.append(f.rel_path)
+        return out
+
+    def _choose_between_mods(self, pm: PipelineMod, plan: InstallPlan, dirs) -> None:
+        """
+        Ask whose textures to keep when this mod is an alternative to earlier ones.
+
+        The same texture can be a .tga in one mod and a .tpc in the other. Those do
+        not replace each other, and the clean-up at the end keeps the .tga whoever
+        made it, so without this the result is a mix that nobody picked.
+        """
+        pm.replaces = []
+        theirs = self._textures_of(dirs.alternative_to) if dirs.alternative_to else {}
+
+        def key(m: ModFileMapping) -> str:
+            return Path(m.dest_relative.lower()).with_suffix("").as_posix()
+        plans = [plan, *plan.sub_plans]
+        mine = {key(m) for p in plans for m in p.file_mappings
+                if Path(m.dest_relative).suffix.lower() in _TEXTURES}
+        shared = sorted(mine & set(theirs))
+        if not shared:
+            return
+        others = " and ".join(dict.fromkeys(theirs[s][0] for s in theirs if s in mine))
+        memo = (pm.build_mod.file_id, "alternative")
+        if memo not in self._options_picked:        # a retry does not ask again
+            self._options_picked[memo] = self._pick(
+                pm, "whose effects do you want?",
+                f"{pm.build_mod.name} has its own version of {len(shared)} effect(s) you already "
+                f"have from {others}. Everything else in it is added either way. If you close "
+                f"this, {pm.build_mod.name} is used.",
+                [f"Use {pm.build_mod.name}", f"Keep {others}"]) or 0
+        if self._options_picked[memo] == 1:
+            for p in plans:
+                p.file_mappings = [m for m in p.file_mappings if key(m) not in shared]
+            self._log(f"    Kept {len(shared)} effect(s) from {others}.", "muted")
+        else:
+            now = {m.dest_relative.lower() for p in plans for m in p.file_mappings}
+            pm.replaces = [rel for s in shared for rel in theirs[s][1] if rel.lower() not in now]
+            self._log(f"    Replacing {len(shared)} effect(s) from {others}.", "muted")
+
+    def _set_aside_twins(self, pm: PipelineMod, plan: InstallPlan, pre: dict) -> None:
+        """Take out the other mod's textures this mod has in another format. They are
+        kept, and come back when this mod is removed."""
+        if not pm.replaces or not pre or pre.get("baked"):
+            return
+        from installer import mod_manager
+        twins = [r for r in pm.replaces if resolve_ci(self._game_path, r).is_file()]
+        pm.replaces = []
+        done = pre["set_aside"] = mod_manager.set_aside(self._game_key, self._game_path, twins)
+        left = [Path(r).name for r in twins if r not in done]
+        if left:
+            self._log(f"    Could not take out {len(left)} texture(s) this mod replaces: "
+                      f"{', '.join(left)}", "warning")
 
     def _follow_choice(self, pm: PipelineMod, names: list[str]) -> "int | None":
         """The one of these that goes with an option picked in a mod this one is for,
@@ -2316,11 +2387,18 @@ class Pipeline:
 
         served: set[str] = set()    # one mod can have extras in several versions
         taste: dict[int, str] = {}
+        asked = self._ask_option_questions(pm, plan, addons, dirs) if ask else None
+        if asked is not None:
+            runs += asked
+        handled = {name.lower() for _, _, answers in dirs.option_questions for _, name in answers}
+        handled |= {name.lower() for name in dirs.option_except}
         for i in sorted(addons, key=lambda i: i != named):
+            if options[i].name.lower() in handled:
+                continue
             takes = self._takes_addon(pm, options[i], dirs, ask, i == named, served)
             if takes is True:
                 runs.append(i)
-            elif takes:
+            elif takes and asked is None:
                 taste[i] = takes
         runs = sorted(runs + self._pick_extras(pm, plan, taste))
         out = [first, *(i for i in runs if i != first)]
@@ -2385,6 +2463,28 @@ class Pipeline:
                 break
             out.append(left.pop(answer - 1))
         self._options_picked[memo] = out
+        return out
+
+    def _ask_option_questions(self, pm: PipelineMod, plan: InstallPlan, addons: list[int],
+                              dirs) -> "list[int] | None":
+        """The extras picked in the questions written for this mod. None when it has
+        none of those questions, or its installer no longer has the options."""
+        at = {plan.namespaces[i].name.lower(): i for i in addons}
+        questions = [(what, usual, [(label, at[name.lower()]) for label, name in answers
+                                    if name.lower() in at])
+                     for what, usual, answers in dirs.option_questions]
+        questions = [q for q in questions if q[2]]
+        if not questions:
+            return None
+        out: list[int] = []
+        for what, usual, answers in questions:
+            memo = (pm.build_mod.file_id, what)
+            if memo not in self._options_picked:    # a retry does not ask again
+                picked = self._pick(pm, what, f"If you close this: {usual[0].lower()}{usual[1:]}.",
+                                    [usual, *(label for label, _ in answers)])
+                self._options_picked[memo] = picked or 0
+            if self._options_picked[memo]:
+                out.append(answers[self._options_picked[memo] - 1][1])
         return out
 
     def _pick_option(self, pm: PipelineMod, plan: InstallPlan, among: list[int],
@@ -2735,6 +2835,12 @@ class Pipeline:
                 self._install_sub_plan(pm, sp)
 
         elif method in (InstallMethod.OVERRIDE_COPY, InstallMethod.DIRECT_COPY):
+            unwanted = pm.build_mod.directives.file_except
+            if unwanted:
+                sub_plan.file_mappings = [
+                    m for m in sub_plan.file_mappings
+                    if not any(_path_matches(str(m.source.relative_to(sub_plan.mod_root)), e)
+                               for e in unwanted if m.source.is_relative_to(sub_plan.mod_root))]
             install(sub_plan, game_path, log_cb)
 
     def _apply_compat_patches(self, pm: PipelineMod, plan: InstallPlan,
@@ -3486,6 +3592,7 @@ class Pipeline:
                     plan_file_mappings=pre.get("mappings"),
                     pre_existing=pre.get("pre_existing"),
                     displaced=pre.get("displaced"),
+                    set_aside=pre.get("set_aside"),
                     build_key=mod.build_key, option_hint=mod.option_hint,
                     readme_text=plan.readme_text, game_type=self._game_type,
                     source_slug=mod.slug, category=getattr(mod, "category", "") or "",

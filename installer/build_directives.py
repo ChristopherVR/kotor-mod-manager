@@ -154,6 +154,23 @@ class Directives:
     # Folders with an optional extra, such as other eyes for a face. The player is
     # asked about each one, and it is left out unless they want it.
     optional_folders: list[str] = field(default_factory=list)
+    # Extras of a patcher mod that belong together, asked as one question each:
+    # [(question, what it is without an extra, [(answer, option name), ...]), ...].
+    # The mod's other extras are then not offered.
+    option_questions: list = field(default_factory=list)
+    # Extras of a patcher mod that are never run or offered, by name.
+    option_except: list[str] = field(default_factory=list)
+    # The folder inside the download that is the game folder itself, for a mod that a
+    # new, empty folder starts from. "{language}" is the player's language.
+    game_base: str = ""
+    # Files in Override this mod would replace, but that have to stay as they are.
+    keep_existing: list[str] = field(default_factory=list)
+    # Files in the download to copy to Override after a patcher mod is installed, by
+    # name or folder: ones its patcher cannot place, or a loose extra for it.
+    copy_after: list[str] = field(default_factory=list)
+    # Mods (ids) this one is an alternative to. The player picks whose textures to
+    # keep where they have the same ones.
+    alternative_to: list[str] = field(default_factory=list)
     # The bundled patch component must be applied BEFORE the main mod.
     patch_first: bool = False
     # A bundled/linked patch must be installed for the mod to work correctly.
@@ -224,7 +241,9 @@ class Directives:
             self.namespace_preferences, self.prefer_compatible, self.player_choice,
             self.download_only, self.download_ignore,
             self.file_only, self.file_except, self.also_copy, self.optional_folders,
-            self.options_without,
+            self.options_without, self.option_questions, self.option_except,
+            self.alternative_to, self.game_base, self.keep_existing,
+            self.copy_after,
             self.patch_first, self.requires_patch, self.multi_run,
             self.manual_notes, self.rename_copies, self.rename_base_copies,
             self.multi_run_options, self.post_install_delete,
@@ -244,6 +263,10 @@ class Directives:
             bits.append("picks the community-patch-compatible option")
         elif self.namespace_preferences:
             bits.append(f"picks the '{self.namespace_preferences[0]}' option")
+        if self.option_questions:
+            bits.append("asks which extras you want")
+        if self.alternative_to:
+            bits.append("asks which mod's effects to keep where they overlap")
         if self.companion_files:
             bits.append("installs only the patches for mods you use")
         if self.cleanlist:

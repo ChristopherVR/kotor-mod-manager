@@ -63,7 +63,7 @@ The app downloads mods from their original sources using your accounts.
 
 On **Builds**, choose **New build** and pick what to start from:
 
-- One or both official builds for that game. Mods they share are only installed once.
+- One or more official builds for that game. Mods they share are only installed once.
 - A guide page from the web, if you have a link to one.
 - Nothing at all, and add every mod yourself.
 

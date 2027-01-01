@@ -178,7 +178,10 @@ cross-mod compatibility rules rather than interpreting free-form prose alone.
 | Mods | Choice | Implementation consideration |
 | --- | --- | --- |
 | KOTOR Dialogue Fixes | Corrections only / PC Response Moderation | Done: the player is asked, with the guide's pick first. |
-| Better Twi'lek Heads (K1/K2) | Slim / original necks | Dependent NPC-diversity patches must follow the same choice. |
+| Better Twi'lek Heads (K1/K2) | Slim / original necks | Done for KOTOR 1: the player is asked, and the Twi'lek Male NPC Diversity patches follow the answer. |
+| Korriban: Back in Black | Outfits for Master Uthar and Yuthura Ban | Done: one question for each of them. The option for users of another Tariga mod is not offered. |
+| K2 Swoops to K1 | Shield only / one of three KOTOR 2 swoops | Done: the player is asked, with the guide's pick (shield only) first. |
+| Revamped FX | Replace or keep Hi-Res Beam Effects and HD Fire and Ice | Done: the player is asked when they have the same textures. The other mod's files come back if Revamped FX is removed. |
 | Ajunta Pall Unique Appearance | Transparent / opaque; optional Sith eyes | Done: the patch runs first, then the player picks the skin and whether to add the Sith eyes. |
 | HD Darth Malak; Ithorians HD | Eye colour / base versus Vurt texture | Malak is done: the player picks red or blue eyes. For Ithorians, some are archive choices and others are folders inside an archive. |
 | HQ Skyboxes II; HQ Cockpit Skyboxes | Texture size | Unlike screen-resolution movie packs, filenames may use `1k` or folders such as Medium; dependent Yavin files must match. |
