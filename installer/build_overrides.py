@@ -105,6 +105,18 @@ K1_AJUNTA_PALL = {
             "mod's root folder are skipped.",
 }
 
+def _yavin_hangar(size: str) -> dict:
+    """Yavin Station Hangar has its skybox textures in every size of HQ Cockpit Skyboxes.
+    Only the size that build uses may go in. The guide does not ask for the other door."""
+    sizes = {"S": "512x512 (S)", "M": "1024x1024 (M)", "L": "1536x1536 (L)", "XL": "2048x2048 (XL)"}
+    return {
+        "namespace_preferences": [], "multi_run": False,
+        "file_except": [*(name for s, name in sizes.items() if s != size),
+                        "Option - Alternate Airlock Door", "Source Scripts"],
+        "note": "Asks if you want the visible hangar forcefield.",
+    }
+
+
 K1_COMPANIONS = {
     "1213": {"layer": LAYER_PC, "download_variant": ["v2"],
              "file_except": ["Version1Looks", "V1 Looks"]},
@@ -459,12 +471,9 @@ K1_SPOILERFREE: dict[str, dict] = {
     # The resolution folder must match the HQ Cockpit Skyboxes size (Medium),
     # after which five vanilla textures are removed.
     "2068": {
+        **_yavin_hangar("M"),
         "layer": LAYER_SKYBOX,
         "requires": ["938"],
-        "namespace_preferences": [],
-        "multi_run": False,
-        "multi_run_options": [],
-        "file_only": ["Medium"],
         "post_install_delete": ["ebo_yab.tga", "ebo_yaf.tga", "ebo_yal.tga",
                                 "ebo_yar.tga", "ebo_yat.tga"],
         "note": "Asks if you want the visible hangar forcefield. Also apply "
@@ -804,6 +813,7 @@ K1_FULL = {
     "980": {"player_choice": True},     # HD Darth Malak: red or blue eyes
     "1669": K1_JUHANI,
     "1545": K1_PILLAR_FIX,
+    "2068": _yavin_hangar("M"),
     "1909": {"download_only": ["Random HD UI Elements.zip"], "download_ignore": ["T3M4 Request"]},
     # The Light archive calls the optional player portrait folder "PCs".
     "1929": {"download_only": ["Stylized_Portraits_KOTOR_Light.7z"],
