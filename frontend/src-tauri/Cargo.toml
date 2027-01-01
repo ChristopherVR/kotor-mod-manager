@@ -1,6 +1,6 @@
 [package]
 name = "kotor-mod-installer"
-version = "0.32.6"
+version = "0.33.0"
 description = "KOTOR Mod Installer"
 authors = ["Christopher van Rooyen"]
 license = "GPL-3.0-only"

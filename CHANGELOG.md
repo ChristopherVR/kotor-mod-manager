@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.33.0] - 2027-01-01
+
+### Features
+
+- Install the KOTOR 1 and KOTOR 2 builds for phones and tablets
+
+### Bug Fixes
+
+- Give the Yavin station hangar the right sky and door
+- Keep the effects, outfits and Twi'lek necks you prefer
 ## [0.32.6] - 2026-12-31
 
 ### Bug Fixes
